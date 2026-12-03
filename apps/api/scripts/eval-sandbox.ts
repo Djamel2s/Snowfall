@@ -6,7 +6,7 @@
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import type { CodeSandbox, SandboxResult } from "../src/agent/code-tool.js";
+import { BRIDGE_REPLY_CHARS, bridgeDispatcher, bridgeGroup, type CodeSandbox, type SandboxResult } from "../src/agent/code-tool.js";
 
 const run = promisify(execFile);
 const IMAGE = "snowfall-sandbox:eval";
@@ -26,6 +26,29 @@ r = c.getresponse()
 sys.stdout.write(str(r.status) + "\\n")
 sys.stdout.flush()
 sys.stdout.buffer.write(r.read())
+`;
+
+// Mode code : même client, mais la réponse est un FLUX (un événement JSON par
+// ligne), relayé ligne par ligne ; le chemin (/run ou /reply) vient en argument.
+const STREAM = `
+import http.client, socket, sys
+class C(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(240)
+        self.sock.connect("/run/sandbox/sandbox.sock")
+body = sys.stdin.buffer.read()
+c = C("sandbox", timeout=240)
+c.request("POST", sys.argv[1], body=body, headers={"Content-Type": "application/json"})
+r = c.getresponse()
+sys.stdout.write(str(r.status) + chr(10))
+sys.stdout.flush()
+while True:
+    line = r.readline()
+    if not line:
+        break
+    sys.stdout.buffer.write(line)
+    sys.stdout.flush()
 `;
 
 export async function startEvalSandbox(): Promise<CodeSandbox & { stop: () => Promise<void> }> {
@@ -84,5 +107,81 @@ export async function startEvalSandbox(): Promise<CodeSandbox & { stop: () => Pr
         });
         child.stdin.end(body);
       }),
+    // Même protocole que UnixSocketSandbox.runWithTools : « start », des « call »
+    // (exécutés ici, réponse par /reply), puis « result ».
+    runWithTools: (code, options) =>
+      new Promise<SandboxResult>((resolve, reject) => {
+        const body = JSON.stringify({ code, timeoutSeconds: options.timeoutSeconds, bridge: { tools: options.tools, maxCalls: options.maxCalls } });
+        const child = spawn("docker", ["exec", "-i", client, "python3", "-I", "-c", STREAM, "/run"], { signal: options.signal });
+        let settled = false;
+        let status: string | null = null;
+        let runId: string | null = null;
+        let buffered = "";
+        // Même répartiteur que le vrai canal (groupes parallel() compris) : ils ne peuvent pas diverger.
+        const dispatcher = bridgeDispatcher(options.onCall, (id, answer) => {
+          const content = answer.content.length > BRIDGE_REPLY_CHARS ? `${answer.content.slice(0, BRIDGE_REPLY_CHARS)}\n[… résultat tronqué]` : answer.content;
+          return reply(JSON.stringify({ run: runId, id, content, isError: answer.isError }), options.signal).catch(() => undefined);
+        });
+        const fail = (error: Error) => {
+          if (settled) return;
+          settled = true;
+          child.kill();
+          reject(error);
+        };
+        const handle = (line: string) => {
+          if (status === null) {
+            status = line;
+            if (line !== "200") fail(new Error(`SANDBOX_${line || "UNREACHABLE"}`));
+            return;
+          }
+          let event: Record<string, unknown>;
+          try {
+            event = JSON.parse(line) as Record<string, unknown>;
+          } catch {
+            return fail(new Error("SANDBOX_INVALID_RESPONSE"));
+          }
+          if (event.type === "start" && typeof event.run === "string") runId = event.run;
+          else if (event.type === "call" && runId && typeof event.id === "number" && typeof event.name === "string") {
+            const group = bridgeGroup(event);
+            // Champs de groupe illisibles : refusé par le répartiteur, jamais traité comme isolé.
+            dispatcher.dispatch({ id: event.id, name: event.name, args: event.args ?? {}, ...(group ? { group } : group === null ? { group: { id: 0, size: 0 } } : {}) });
+          } else if (event.type === "result") {
+            const { type: _type, ...result } = event;
+            void dispatcher.idle().then(() => {
+              if (settled) return;
+              settled = true;
+              resolve(result as unknown as SandboxResult);
+            });
+          } else fail(new Error("SANDBOX_500"));
+        };
+        child.stdout.setEncoding("utf8");
+        child.stdout.on("data", (chunk: string) => {
+          buffered += chunk;
+          let index: number;
+          while ((index = buffered.indexOf("\n")) !== -1) {
+            const line = buffered.slice(0, index).trim();
+            buffered = buffered.slice(index + 1);
+            if (line) handle(line);
+          }
+        });
+        child.on("error", fail);
+        child.on("close", () => {
+          if (buffered.trim()) handle(buffered.trim());
+          void dispatcher.idle().then(() => fail(new Error("SANDBOX_INVALID_RESPONSE")));
+        });
+        child.stdin.end(body);
+      }),
   };
+
+  /** Réponse d'un outil, renvoyée au programme qui l'attend. */
+  function reply(body: string, signal: AbortSignal) {
+    return new Promise<void>((resolve, reject) => {
+      const child = spawn("docker", ["exec", "-i", client, "python3", "-I", "-c", STREAM, "/reply"], { signal });
+      let output = "";
+      child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString("utf8")));
+      child.on("error", reject);
+      child.on("close", () => (output.startsWith("204") ? resolve() : reject(new Error(`SANDBOX_${output.slice(0, 3) || "UNREACHABLE"}`))));
+      child.stdin.end(body);
+    });
+  }
 }

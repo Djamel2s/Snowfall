@@ -15,19 +15,29 @@ import { API_KEY_PATTERN, keyHint } from "./keys.js";
 /** Au plus 20 fournisseurs personnalisés par organisation. */
 export const MAX_CUSTOM_PROVIDERS = 20;
 
-export type CustomProviderInfo = { id: string; name: string; baseUrl: string; hint: string | null; createdAt: string };
-export type CustomEndpoint = { id: string; name: string; baseUrl: string; apiKey?: string | undefined };
+/** custom : service en ligne (HTTPS publique) ; local : serveur de la liste blanche (local-endpoints.ts). */
+export type EndpointKind = "custom" | "local";
+/** icon : photo choisie comme logo (data URL), chiffrée en base ; null : logo par défaut. */
+export type CustomProviderInfo = { id: string; name: string; kind: EndpointKind; baseUrl: string; hint: string | null; icon: string | null; createdAt: string };
+export type CustomEndpoint = { id: string; name: string; kind?: EndpointKind | undefined; baseUrl: string; apiKey?: string | undefined };
 
 export interface CustomProviderStore {
   /** Métadonnées : jamais la clé. */
   list(tenant: TenantContext): Promise<CustomProviderInfo[]>;
   /** Adresse et clé en clair, pour le serveur seulement. */
   endpoints(tenant: TenantContext): Promise<CustomEndpoint[]>;
-  create(tenant: TenantContext, input: { name: string; baseUrl: string; apiKey?: string | undefined }): Promise<string>;
+  create(tenant: TenantContext, input: NewEndpoint): Promise<string>;
   remove(tenant: TenantContext, id: string): Promise<boolean>;
+  /** Photo du fournisseur (déjà validée par la route) ; false : introuvable dans l'organisation. */
+  setIcon(tenant: TenantContext, id: string, icon: string | null): Promise<boolean>;
+  rename(tenant: TenantContext, id: string, name: string): Promise<boolean>;
 }
 
+export type NewEndpoint = { name: string; kind?: EndpointKind | undefined; baseUrl: string; apiKey?: string | undefined };
+
 export const customProviderAad = (organizationId: string, id: string, baseUrl: string) => `model-provider:${organizationId}:${id}:${baseUrl}`;
+/** La photo est liée à l'organisation et au fournisseur : recopiée ailleurs, elle ne se déchiffre pas. */
+export const customProviderIconAad = (organizationId: string, id: string) => `model-provider-icon:${organizationId}:${id}`;
 
 /** Sélection d'un modèle personnalisé : « <id du fournisseur>/<modèle> ». */
 export function splitCustomModel(model: string): { endpointId: string; model: string } | null {
@@ -52,11 +62,13 @@ export function guardedFetch(checkAddress: (hostname: string) => Promise<void>, 
   };
 }
 
-type Row = { id: string; name: string; baseUrl: string; apiKey: string | null; hint: string | null; createdAt: Date };
+type Row = { id: string; name: string; kind: EndpointKind; baseUrl: string; apiKey: string | null; hint: string | null; icon: string | null; createdAt: Date };
 
-function checkInput(input: { name: string; baseUrl: string; apiKey?: string | undefined }) {
+function checkInput(input: NewEndpoint) {
   if (!input.name || input.name.length > 60) throw new Error("INVALID_NAME");
-  if (!input.baseUrl.startsWith("https://") || input.baseUrl.length > 500) throw new Error("INVALID_URL");
+  // Local : http accepté (serveur de la liste blanche, vérifiée par la route) ; sinon HTTPS seulement.
+  const scheme = input.kind === "local" ? /^https?:\/\// : /^https:\/\//;
+  if (!scheme.test(input.baseUrl) || input.baseUrl.length > 500) throw new Error("INVALID_URL");
   if (input.apiKey !== undefined && !API_KEY_PATTERN.test(input.apiKey)) throw new Error("INVALID_API_KEY");
 }
 
@@ -66,37 +78,38 @@ export class PostgresCustomProviderStore implements CustomProviderStore {
     private readonly keyring: OrganizationKeyring,
   ) {}
 
-  private rows(tenant: TenantContext) {
+  list(tenant: TenantContext) {
     return withTenant(this.pool, tenant, async (client) => {
       const result = await client.query<Row>(
-        `SELECT id, name, base_url AS "baseUrl", api_key AS "apiKey", hint, created_at AS "createdAt"
+        `SELECT id, name, kind, base_url AS "baseUrl", hint, icon, created_at AS "createdAt"
          FROM organization_model_providers WHERE organization_id = $1 ORDER BY created_at, id`,
         [tenant.organizationId],
       );
-      return result.rows;
+      const items: CustomProviderInfo[] = [];
+      for (const row of result.rows) {
+        const icon = row.icon ? await this.keyring.decrypt(client, tenant.organizationId, row.icon, customProviderIconAad(tenant.organizationId, row.id)) : null;
+        items.push({ id: row.id, name: row.name, kind: row.kind, baseUrl: row.baseUrl, hint: row.hint, icon, createdAt: new Date(row.createdAt).toISOString() });
+      }
+      return items;
     });
-  }
-
-  async list(tenant: TenantContext) {
-    return (await this.rows(tenant)).map((row) => ({ id: row.id, name: row.name, baseUrl: row.baseUrl, hint: row.hint, createdAt: new Date(row.createdAt).toISOString() }));
   }
 
   endpoints(tenant: TenantContext) {
     return withTenant(this.pool, tenant, async (client) => {
       const result = await client.query<Row>(
-        `SELECT id, name, base_url AS "baseUrl", api_key AS "apiKey" FROM organization_model_providers WHERE organization_id = $1 ORDER BY created_at, id`,
+        `SELECT id, name, kind, base_url AS "baseUrl", api_key AS "apiKey" FROM organization_model_providers WHERE organization_id = $1 ORDER BY created_at, id`,
         [tenant.organizationId],
       );
       const endpoints: CustomEndpoint[] = [];
       for (const row of result.rows) {
         const apiKey = row.apiKey ? await this.keyring.decrypt(client, tenant.organizationId, row.apiKey, customProviderAad(tenant.organizationId, row.id, row.baseUrl)) : undefined;
-        endpoints.push({ id: row.id, name: row.name, baseUrl: row.baseUrl, apiKey });
+        endpoints.push({ id: row.id, name: row.name, kind: row.kind, baseUrl: row.baseUrl, apiKey });
       }
       return endpoints;
     });
   }
 
-  create(tenant: TenantContext, input: { name: string; baseUrl: string; apiKey?: string | undefined }) {
+  create(tenant: TenantContext, input: NewEndpoint) {
     checkInput(input);
     return withTenant(this.pool, tenant, async (client) => {
       // Verrou de l'organisation : deux ajouts simultanés ne dépassent pas la limite.
@@ -106,9 +119,9 @@ export class PostgresCustomProviderStore implements CustomProviderStore {
       const id = randomUUID();
       const apiKey = input.apiKey ? await this.keyring.encrypt(client, tenant.organizationId, input.apiKey, customProviderAad(tenant.organizationId, id, input.baseUrl)) : null;
       await client.query(
-        `INSERT INTO organization_model_providers (id, organization_id, name, base_url, api_key, hint, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [id, tenant.organizationId, input.name, input.baseUrl, apiKey, input.apiKey ? keyHint(input.apiKey) : null, tenant.userId],
+        `INSERT INTO organization_model_providers (id, organization_id, name, kind, base_url, api_key, hint, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [id, tenant.organizationId, input.name, input.kind ?? "custom", input.baseUrl, apiKey, input.apiKey ? keyHint(input.apiKey) : null, tenant.userId],
       );
       return id;
     });
@@ -120,29 +133,44 @@ export class PostgresCustomProviderStore implements CustomProviderStore {
       return (result.rowCount ?? 0) > 0;
     });
   }
+
+  setIcon(tenant: TenantContext, id: string, icon: string | null) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const sealed = icon === null ? null : await this.keyring.encrypt(client, tenant.organizationId, icon, customProviderIconAad(tenant.organizationId, id));
+      const result = await client.query("UPDATE organization_model_providers SET icon = $3 WHERE organization_id = $1 AND id = $2", [tenant.organizationId, id, sealed]);
+      return (result.rowCount ?? 0) > 0;
+    });
+  }
+
+  rename(tenant: TenantContext, id: string, name: string) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const result = await client.query("UPDATE organization_model_providers SET name = $3 WHERE organization_id = $1 AND id = $2", [tenant.organizationId, id, name]);
+      return (result.rowCount ?? 0) > 0;
+    });
+  }
 }
 
 /** Tests et développement sans base. */
 export class MemoryCustomProviderStore implements CustomProviderStore {
-  private readonly items = new Map<string, CustomEndpoint & { organizationId: string; createdAt: string }>();
+  private readonly items = new Map<string, CustomEndpoint & { organizationId: string; createdAt: string; icon?: string | null }>();
 
   private of(tenant: TenantContext) {
     return [...this.items.values()].filter((item) => item.organizationId === tenant.organizationId);
   }
 
   async list(tenant: TenantContext) {
-    return this.of(tenant).map((item) => ({ id: item.id, name: item.name, baseUrl: item.baseUrl, hint: item.apiKey ? keyHint(item.apiKey) : null, createdAt: item.createdAt }));
+    return this.of(tenant).map((item) => ({ id: item.id, name: item.name, kind: item.kind ?? "custom", baseUrl: item.baseUrl, hint: item.apiKey ? keyHint(item.apiKey) : null, icon: item.icon ?? null, createdAt: item.createdAt }));
   }
 
   async endpoints(tenant: TenantContext) {
-    return this.of(tenant).map(({ id, name, baseUrl, apiKey }) => ({ id, name, baseUrl, apiKey }));
+    return this.of(tenant).map(({ id, name, kind, baseUrl, apiKey }) => ({ id, name, kind: kind ?? "custom", baseUrl, apiKey }));
   }
 
-  async create(tenant: TenantContext, input: { name: string; baseUrl: string; apiKey?: string | undefined }) {
+  async create(tenant: TenantContext, input: NewEndpoint) {
     checkInput(input);
     if (this.of(tenant).length >= MAX_CUSTOM_PROVIDERS) throw new Error("TOO_MANY_PROVIDERS");
     const id = randomUUID();
-    this.items.set(id, { id, organizationId: tenant.organizationId, name: input.name, baseUrl: input.baseUrl, apiKey: input.apiKey, createdAt: new Date().toISOString() });
+    this.items.set(id, { id, organizationId: tenant.organizationId, name: input.name, kind: input.kind ?? "custom", baseUrl: input.baseUrl, apiKey: input.apiKey, createdAt: new Date().toISOString() });
     return id;
   }
 
@@ -150,5 +178,19 @@ export class MemoryCustomProviderStore implements CustomProviderStore {
     const item = this.items.get(id);
     if (!item || item.organizationId !== tenant.organizationId) return false;
     return this.items.delete(id);
+  }
+
+  async setIcon(tenant: TenantContext, id: string, icon: string | null) {
+    const item = this.items.get(id);
+    if (!item || item.organizationId !== tenant.organizationId) return false;
+    item.icon = icon;
+    return true;
+  }
+
+  async rename(tenant: TenantContext, id: string, name: string) {
+    const item = this.items.get(id);
+    if (!item || item.organizationId !== tenant.organizationId) return false;
+    item.name = name;
+    return true;
   }
 }

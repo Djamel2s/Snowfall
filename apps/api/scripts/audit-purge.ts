@@ -28,6 +28,10 @@ if (args.includes("--archive") && !archivePath) throw new Error("--archive atten
 
 const client = new Client({ connectionString: migrationUrl });
 
+// Par numéro d'ordre, pas par date : tout ce qui précède le premier événement à garder.
+// La chaîne d'intégrité ne garde ainsi jamais de trou au milieu (seul son début avance).
+const PURGED = "seq < coalesce((SELECT min(seq) FROM audit_events WHERE occurred_at >= $1), (SELECT seq + 1 FROM audit_chain_head WHERE id = 1))";
+
 async function main() {
   await client.connect();
   await client.query("BEGIN");
@@ -39,7 +43,7 @@ async function main() {
 
   if (archivePath) {
     const out = createWriteStream(archivePath, { flags: "wx", mode: 0o600 });
-    const rows = await client.query("SELECT * FROM audit_events WHERE occurred_at < $1 ORDER BY occurred_at", [cutoff]);
+    const rows = await client.query(`SELECT * FROM audit_events WHERE ${PURGED} ORDER BY seq`, [cutoff]);
     for (const row of rows.rows) {
       if (!out.write(`${JSON.stringify(row)}\n`)) await once(out, "drain");
     }
@@ -48,7 +52,7 @@ async function main() {
     console.log(`Archive : ${rows.rowCount} événement(s) écrit(s) dans ${archivePath}.`);
   }
 
-  const deleted = await client.query("DELETE FROM audit_events WHERE occurred_at < $1", [cutoff]);
+  const deleted = await client.query(`DELETE FROM audit_events WHERE ${PURGED}`, [cutoff]);
   // La purge elle-même est tracée, et reste après la purge suivante.
   await client.query(
     `INSERT INTO audit_events (event_type, outcome, details)

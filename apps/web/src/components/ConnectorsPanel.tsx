@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { ArrowLeft, ExternalLink, Link2, Plus } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ExternalLink, Link2, Pencil, Plus, Trash2 } from 'lucide-react'
 import { api, type CatalogConnector, type McpConnection, type McpServer } from '../lib/api'
 import { useI18n } from '../lib/i18n'
 import ConnectorLogo from './ConnectorLogo'
 import ConnectorDetail from './connectors/ConnectorDetail'
 import CustomConnector from './connectors/CustomConnector'
-import { GridTile, ListEmpty, ListGrid, ListRow, ListRows, ListSection, PanelNew, PanelSearch, ViewToggle } from './ui/List'
+import EditIdentity from './ui/EditIdentity'
+import { GridTile, ListEmpty, ListGrid, ListRow, ListRows, ListSection, PanelNew, PanelSearch, RowMenu, ViewToggle } from './ui/List'
 import { useCatalogView } from '../lib/catalog-view'
 
 type Props = {
@@ -16,7 +17,7 @@ type Props = {
   onError: (message: string) => void
 }
 
-type View = { kind: 'list' } | { kind: 'server'; id: string } | { kind: 'catalog'; id: string } | { kind: 'custom' }
+type View = { kind: 'list' } | { kind: 'server'; id: string } | { kind: 'catalog'; id: string }
 
 
 /**
@@ -30,8 +31,13 @@ export default function ConnectorsPanel({ isAdmin, notice, returnedServerId, onE
   const [connections, setConnections] = useState<McpConnection[]>([])
   const [loaded, setLoaded] = useState(false)
   const [view, setView] = useState<View>(returnedServerId ? { kind: 'server', id: returnedServerId } : { kind: 'list' })
+  // Fenêtre « Nouveau connecteur » ouverte.
+  const [creating, setCreating] = useState(false)
   const [query, setQuery] = useState('')
+  // « ⋯ » → Modifier (administrateur) : photo et nom, dans le formulaire de création.
+  const [editing, setEditing] = useState<string | null>(null)
   const [catalogView, setCatalogView] = useCatalogView('connectors')
+  const [mineView, setMineView] = useCatalogView('my-connectors')
 
   useEffect(() => {
     let cancelled = false
@@ -72,6 +78,29 @@ export default function ConnectorsPanel({ isAdmin, notice, returnedServerId, onE
     setServers((current) => current.map((item) => (item.id === id ? next : item)))
   }
 
+  const edited = editing ? servers.find((item) => item.id === editing) : undefined
+  if (edited) {
+    const entry = edited.catalogId ? byId.get(edited.catalogId) : undefined
+    return (
+      <EditIdentity
+        key={edited.id}
+        title={t('connectors.edit')}
+        name={edited.name}
+        image={edited.icon ?? null}
+        fallback={<ConnectorLogo icon={entry?.icon ?? null} color={entry?.color ?? '#475569'} name={edited.name} size={64} />}
+        nameLabel={t('mcp.name')}
+        onClose={() => setEditing(null)}
+        onSave={async (changes) => {
+          let next = edited
+          if (changes.name !== undefined) next = await api.renameMcpServer(edited.id, changes.name)
+          if (changes.icon !== undefined) next = await api.setMcpServerIcon(edited.id, changes.icon)
+          updateServer(next, edited.id)
+          setEditing(null)
+        }}
+      />
+    )
+  }
+
   // ---- Fiche d'un connecteur ajouté ------------------------------------------
   if (view.kind === 'server') {
     const server = servers.find((item) => item.id === view.id)
@@ -87,6 +116,7 @@ export default function ConnectorsPanel({ isAdmin, notice, returnedServerId, onE
           connected={connected.has(server.id)}
           onBack={() => setView({ kind: 'list' })}
           onChanged={(next) => updateServer(next, server.id)}
+          onEdit={() => setEditing(server.id)}
           onConnectedChange={(value) => setConnections((current) => current.map((item) => (item.id === server.id ? { ...item, connected: value } : item)))}
           onError={onError}
         />
@@ -113,48 +143,82 @@ export default function ConnectorsPanel({ isAdmin, notice, returnedServerId, onE
     )
   }
 
-  if (view.kind === 'custom') {
+  // ---- Liste ----------------------------------------------------------------
+  const fail = (cause: unknown) => onError(cause instanceof Error ? cause.message : String(cause))
+  // « ⋯ » d'un de mes connecteurs : ouvrir ; administrateur : modifier (photo, nom) et supprimer.
+  const serverMenu = (server: McpServer) => (
+    <RowMenu
+      label={t('menu.more', { name: server.name })}
+      items={[
+        { label: t('menu.open'), icon: <ArrowRight size={14} />, onSelect: () => setView({ kind: 'server', id: server.id }) },
+        isAdmin && { label: t('common.edit'), icon: <Pencil size={14} />, onSelect: () => setEditing(server.id) },
+        isAdmin && { label: t('common.delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void api.deleteMcpServer(server.id).then(() => updateServer(null, server.id)).catch(fail) },
+      ]}
+    />
+  )
+  const addedShown = listed.filter((server) => !needle || `${server.name} ${server.catalogId ? (byId.get(server.catalogId)?.description ?? '') : ''}`.toLowerCase().includes(needle))
+  if (creating) {
     return (
-      <div className="settings-panel connectors-panel">
-        <CustomConnector
-          onBack={() => setView({ kind: 'list' })}
-          onCreated={(server) => {
-            setServers((current) => [...current, server])
-            setView({ kind: 'server', id: server.id })
-          }}
-          onError={onError}
-        />
-      </div>
+      <CustomConnector
+        onClose={() => setCreating(false)}
+        onCreated={(server, problem) => {
+          setCreating(false)
+          setServers((current) => [...current, server])
+          onError(problem ?? '')
+          setView({ kind: 'server', id: server.id })
+        }}
+      />
     )
   }
 
-  // ---- Liste ----------------------------------------------------------------
-  const addedShown = listed.filter((server) => !needle || `${server.name} ${server.catalogId ? (byId.get(server.catalogId)?.description ?? '') : ''}`.toLowerCase().includes(needle))
   return (
     <div className="list-panel connectors-panel">
-      {isAdmin && <PanelNew label={t('connectors.new')} onClick={() => setView({ kind: 'custom' })} />}
+      {isAdmin && <PanelNew label={t('connectors.new')} onClick={() => setCreating(true)} />}
       <PanelSearch value={query} onChange={setQuery} placeholder={t('connectors.search')} />
       {notice && <p className="settings-hint" role="status">{notice}</p>}
 
-      <ListSection label={t('connectors.addedTitle')} ariaLabel={t('connectors.mine')}>
+      {/* Comme les agents : la photo et le nom en grand (ou la liste détaillée) ; l'état en pastille. */}
+      <ListSection label={t('connectors.mineTitle')} ariaLabel={t('connectors.mine')} actions={addedShown.length > 0 && <ViewToggle view={mineView} onChange={setMineView} />}>
         {addedShown.length ? (
-          <ListRows>
-            {addedShown.map((server) => {
-              const entry = server.catalogId ? byId.get(server.catalogId) : undefined
-              const chip = status(server)
-              return (
-                <ListRow
-                  key={server.id}
-                  icon={<ConnectorLogo icon={entry?.icon ?? null} color={entry?.color ?? '#475569'} name={server.name} size={20} image={server.icon} />}
-                  title={server.name}
-                  subtitle={entry?.description}
-                  label={t('connectors.open', { name: server.name })}
-                  onClick={() => setView({ kind: 'server', id: server.id })}
-                  trailing={<span className={`list-row-chip ${chip.tone}`}>{chip.label}</span>}
-                />
-              )
-            })}
-          </ListRows>
+          mineView === 'grid' ? (
+            <ListGrid label={t('connectors.mineTitle')}>
+              {addedShown.map((server) => {
+                const entry = server.catalogId ? byId.get(server.catalogId) : undefined
+                const chip = status(server)
+                return (
+                  <GridTile
+                    key={server.id}
+                    icon={<ConnectorLogo icon={entry?.icon ?? null} color={entry?.color ?? '#475569'} name={server.name} size={34} image={server.icon} />}
+                    title={server.name}
+                    label={t('connectors.open', { name: server.name })}
+                    tooltip={`${server.name} · ${chip.label}`}
+                    onClick={() => setView({ kind: 'server', id: server.id })}
+                    badge={<span className={`grid-tile-added ${chip.tone}`} role="img" aria-label={chip.label} title={chip.label} />}
+                    actions={serverMenu(server)}
+                  />
+                )
+              })}
+            </ListGrid>
+          ) : (
+            <ListRows>
+              {addedShown.map((server) => {
+                const entry = server.catalogId ? byId.get(server.catalogId) : undefined
+                const chip = status(server)
+                return (
+                  <ListRow
+                    key={server.id}
+                    icon={<ConnectorLogo icon={entry?.icon ?? null} color={entry?.color ?? '#475569'} name={server.name} size={20} image={server.icon} />}
+                    title={server.name}
+                    subtitle={entry?.description}
+                    label={t('connectors.open', { name: server.name })}
+                    onClick={() => setView({ kind: 'server', id: server.id })}
+                    trailing={<span className={`list-row-chip ${chip.tone}`}>{chip.label}</span>}
+                    actions={serverMenu(server)}
+                  />
+                )
+              })}
+            </ListRows>
+          )
         ) : (
           <ListEmpty>{needle ? t('connectors.noMatch') : isAdmin ? t('connectors.emptyAdmin') : t('connectors.empty')}</ListEmpty>
         )}

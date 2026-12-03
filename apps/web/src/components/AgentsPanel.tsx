@@ -1,11 +1,11 @@
-import { useState, type ReactNode } from 'react'
-import { AlarmClock, Copy, Pencil, ThumbsUp, Waypoints } from 'lucide-react'
-import type { Agent } from '../lib/api'
+import { useState } from 'react'
+import { AlarmClock, Copy, MessageSquarePlus, Pencil, ThumbsUp, Trash2, Waypoints } from 'lucide-react'
+import { api, type Agent } from '../lib/api'
 import { useI18n } from '../lib/i18n'
 import { AgentAvatar } from './AgentAvatar'
 import { TemplateDetail } from './AgentTemplates'
 import { useAgentTemplates } from '../hooks/useAgentTemplates'
-import { GridTile, ListEmpty, ListGrid, ListRow, ListRows, ListSection, PanelNew, PanelSearch, RowAction, SectionAction, ViewToggle } from './ui/List'
+import { GridTile, ListEmpty, ListGrid, ListRow, ListRows, ListSection, PanelNew, PanelSearch, RowMenu, SectionAction, ViewToggle } from './ui/List'
 import { useCatalogView } from '../lib/catalog-view'
 
 type Props = {
@@ -18,14 +18,14 @@ type Props = {
   onStart: (agent: Agent) => void
   onEdit: (agent: Agent) => void
   onDuplicate: (agent: Agent) => void
+  /** Agent supprimé (depuis son menu « ⋯ »). */
+  onDeleted: (id: string) => void
   onCreate?: (() => void) | undefined
   /** Planifier une tâche récurrente avec cet agent. */
   onSchedule?: ((agent: Agent) => void) | undefined
   onOpenGraph: () => void
   onTemplateInstalled: (agentId: string) => void
   onError: (message: string) => void
-  /** Tâches planifiées (affichées sous la recherche). */
-  schedules?: ReactNode
 }
 
 /**
@@ -68,23 +68,25 @@ export default function AgentsPanel(props: Props) {
   const catalog = templates.filter((item) => matches(`${item.name} ${item.tagline}`))
 
   const agentActions = (agent: Agent) => (
-    <>
-      {agent.canEdit && (
-        <RowAction label={t('sidebar.editAgent', { name: agent.name })} title={t('common.edit')} onClick={() => props.onEdit(agent)}>
-          <Pencil size={12} />
-        </RowAction>
-      )}
-      {props.onSchedule && (
-        <RowAction label={t('schedules.new', { name: agent.name })} title={t('schedules.schedule')} onClick={() => props.onSchedule!(agent)}>
-          <AlarmClock size={12} />
-        </RowAction>
-      )}
-      {props.onCreate && (
-        <RowAction label={t('agents.duplicate', { name: agent.name })} title={t('agents.duplicateShort')} onClick={() => props.onDuplicate(agent)}>
-          <Copy size={12} />
-        </RowAction>
-      )}
-    </>
+    <RowMenu
+      label={t('menu.more', { name: agent.name })}
+      items={[
+        { label: t('menu.newChat'), icon: <MessageSquarePlus size={14} />, onSelect: () => props.onStart(agent) },
+        agent.canEdit && { label: t('common.edit'), icon: <Pencil size={14} />, onSelect: () => props.onEdit(agent) },
+        props.onSchedule && { label: t('schedules.schedule'), icon: <AlarmClock size={14} />, onSelect: () => props.onSchedule!(agent) },
+        props.onCreate && { label: t('agents.duplicateShort'), icon: <Copy size={14} />, onSelect: () => props.onDuplicate(agent) },
+        agent.canShare && {
+          label: t('common.delete'),
+          icon: <Trash2 size={14} />,
+          danger: true,
+          onSelect: () =>
+            void api
+              .deleteAgent(agent.id)
+              .then(() => props.onDeleted(agent.id))
+              .catch((cause: unknown) => props.onError(cause instanceof Error ? cause.message : String(cause))),
+        },
+      ]}
+    />
   )
 
   const agentTile = (agent: Agent) => (
@@ -126,7 +128,6 @@ export default function AgentsPanel(props: Props) {
     <div className="list-panel">
       {props.onCreate && <PanelNew label={t('agents.new')} onClick={props.onCreate} />}
       <PanelSearch value={query} onChange={setQuery} placeholder={t('agents.search')} />
-      {props.schedules}
 
       <ListSection
         label={t('agents.mineTitle')}

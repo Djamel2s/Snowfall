@@ -18,6 +18,8 @@ import {
 import GroupsSettings from './GroupsSettings'
 import ApiKeysSettings from './ApiKeysSettings'
 import { useI18n } from '../lib/i18n'
+import { compactTokens, euros } from '../lib/money'
+import { usageLevel } from '../lib/usage'
 import { providerMeta } from '../lib/providers'
 import { ProviderLogo } from './AgentAvatar'
 import DecisionWorkshop from './DecisionWorkshop'
@@ -87,14 +89,86 @@ function RoutingSettings({ value, choices, onChange }: { value: Routing | null; 
   )
 }
 
+/**
+ * Dépense du mois face au budget du membre (le sien, sinon le défaut) : même
+ * barre et mêmes seuils que sa jauge. Aucune barre sans budget (illimité).
+ */
+function MemberSpendBar({ member, defaultBudget }: { member: Member; defaultBudget: number | null }) {
+  const { t, locale } = useI18n()
+  const budget = member.budget === undefined ? defaultBudget : member.budget
+  if (budget === null) return null
+  const spent = member.monthlyEuros ?? 0
+  const percent = budget ? Math.min(100, Math.round((spent / budget) * 100)) : 100
+  const label = t('settings.memberSpentOf', { email: member.email, spent: euros(spent, locale), budget: euros(budget, locale) })
+  return (
+    <div className={`usage-bar settings-member-bar ${usageLevel(spent, budget)}`} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} title={label}>
+      <span style={{ width: `${percent}%` }} />
+    </div>
+  )
+}
+
+/**
+ * Budget mensuel d'un membre : le défaut de tous les membres, un montant propre
+ * (équipe data à 50 €, stagiaire à 5 €), ou illimité. undefined : retour au défaut.
+ */
+function MemberBudgetField({ member, defaultBudget, onChange }: { member: Member; defaultBudget: number | null; onChange: (budget: number | null | undefined) => void }) {
+  const { t, locale } = useI18n()
+  const mode = member.budget === undefined ? 'default' : member.budget === null ? 'unlimited' : 'amount'
+  const [amount, setAmount] = useState(member.budget ? String(member.budget) : '')
+  const [editing, setEditing] = useState(false)
+  const commit = () => {
+    const value = Number(amount.replace(',', '.'))
+    if (amount.trim() === '' || !Number.isFinite(value) || value < 0) return
+    if (value !== member.budget) onChange(Math.round(value * 100) / 100)
+    setEditing(false)
+  }
+  return (
+    <span className="settings-member-budget">
+      <select
+        aria-label={t('settings.memberBudget', { email: member.email })}
+        value={editing ? 'amount' : mode}
+        onChange={(event) => {
+          const next = event.target.value
+          if (next === 'default') onChange(undefined)
+          else if (next === 'unlimited') onChange(null)
+          else setEditing(true)
+        }}
+      >
+        <option value="default">{defaultBudget === null ? t('settings.budgetDefaultNone') : t('settings.budgetDefault', { amount: euros(defaultBudget, locale) })}</option>
+        <option value="amount">{mode === 'amount' && !editing ? euros(member.budget ?? 0, locale) : t('settings.budgetAmount')}</option>
+        <option value="unlimited">{t('settings.budgetUnlimited')}</option>
+      </select>
+      {editing && (
+        <input
+          type="number"
+          min={0}
+          step={1}
+          autoFocus
+          inputMode="decimal"
+          aria-label={t('settings.memberBudgetAmount', { email: member.email })}
+          value={amount}
+          onChange={(event) => setAmount(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') commit()
+            if (event.key === 'Escape') setEditing(false)
+          }}
+        />
+      )}
+    </span>
+  )
+}
+
 export default function AdminPanel() {
-  const { t, formatNumber } = useI18n()
+  const { t, locale } = useI18n()
   const session = getSession()
   const isOwner = session.user.role === 'owner'
 
   const [organization, setOrganization] = useState<Organization | null>(null)
   const [draft, setDraft] = useState<OrganizationSettings | null>(null)
   const [members, setMembers] = useState<Member[]>([])
+  // Budget mensuel par défaut des membres (exceptions : budget propre de chacun).
+  const [defaultBudget, setDefaultBudget] = useState<number | null>(null)
   const [invitations, setInvitations] = useState<Invitation[]>([])
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviteRole, setInviteRole] = useState<Invitation['role']>('member')
@@ -127,6 +201,7 @@ export default function AdminPanel() {
         if (cancelled) return
         setMembers(value.members)
         setInvitations(value.invitations)
+        setDefaultBudget(value.defaultBudget ?? null)
       })
       .catch(fail)
     return () => {
@@ -415,8 +490,36 @@ export default function AdminPanel() {
                         {member.email}
                         {self && <small> ({t('common.you')})</small>}
                       </span>
-                      <small>{t('settings.tokens', { count: formatNumber(member.monthlyTokens) })}</small>
+                      {/* Un seul chiffre (les euros, sinon les jetons) ; le détail au survol. */}
+                      <small
+                        title={[
+                          t('settings.memberSpent', { tokens: compactTokens(member.monthlyTokens, locale), euros: euros(member.monthlyEuros ?? 0, locale) }),
+                          ...(member.unpriced ? [t('settings.memberUnpriced')] : []),
+                        ].join('\n')}
+                      >
+                        {member.monthlyEuros ? euros(member.monthlyEuros, locale) : t('settings.tokens', { count: compactTokens(member.monthlyTokens, locale) })}
+                        {member.unpriced && ' *'}
+                      </small>
                     </div>
+                    <MemberSpendBar member={member} defaultBudget={draft.memberMonthlyBudget ?? defaultBudget} />
+                    <MemberBudgetField
+                      member={member}
+                      defaultBudget={draft.memberMonthlyBudget ?? defaultBudget}
+                      onChange={(budget) =>
+                        run(`budget-${member.userId}`, async () => {
+                          if (budget === undefined) await api.resetMemberBudget(member.userId)
+                          else await api.setMemberBudget(member.userId, budget)
+                          setMembers((current) =>
+                            current.map((item) => {
+                              if (item.userId !== member.userId) return item
+                              const rest = { ...item }
+                              delete rest.budget
+                              return budget === undefined ? rest : { ...rest, budget }
+                            }),
+                          )
+                        })
+                      }
+                    />
                     <select
                       aria-label={member.email}
                       value={member.role}

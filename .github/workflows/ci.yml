@@ -87,6 +87,7 @@ jobs:
       - run: docker build -t snowfall-sandbox:ci apps/sandbox
       - run: docker build -t snowfall-ocr:ci apps/ocr
       - run: docker build -t snowfall-decision:ci apps/decision
+      - run: docker build -t snowfall-backup:ci infra/backup
       # Vulnérabilités connues des images (système et dépendances embarquées).
       - name: Scan de l'image API
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -123,6 +124,29 @@ jobs:
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
+      - name: Scan de l'image des sauvegardes
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: snowfall-backup:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+      # Images tierces (base, identité, proxy, supervision…) : épinglées par empreinte,
+      # on ne les corrige pas nous-mêmes. Rapport seul (sans bloquer), joint aux preuves :
+      # une faille corrigée en amont se traite en montant la version épinglée.
+      - name: Scan des images tierces (rapport)
+        run: |
+          mkdir -p trivy-third-party
+          grep -hoE 'image: *[^ ]+@sha256:[0-9a-f]{64}' compose.yaml compose.prod.yaml | sed 's/image: *//' | sort -u > trivy-third-party/images.txt
+          while read -r ref; do
+            name=$(echo "$ref" | sed 's#[/:@]#_#g' | cut -c1-80)
+            docker run --rm -v "$PWD/trivy-third-party:/out" aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb               image --quiet --severity CRITICAL,HIGH --ignore-unfixed --format table --output "/out/$name.txt" "$ref" || echo "Analyse impossible : $ref" >> trivy-third-party/errors.txt
+          done < trivy-third-party/images.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trivy-third-party
+          path: trivy-third-party
+          retention-days: 90
       # Décision dans son image, sans réseau : entrées hostiles, identité, et
       # mesure du routage sur le jeu tenu à l'écart (régression du modèle = échec).
       - name: Tests du service de décision
@@ -205,8 +229,18 @@ jobs:
       - run: npm ci
       - name: Supervision (alertes et configurations)
         run: bash scripts/monitoring-test.sh
-      - name: Exercice de sauvegarde et de restauration
-        run: bash scripts/restore-drill.sh
+      # Reprise après sinistre complète : KMS, base, instant précis + réplique, TLS interne.
+      - name: Exercice de reprise après sinistre
+        run: bash scripts/dr-drill.sh
+        env:
+          DR_REPORT: dr-report.md
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: rapport-reprise-sinistre
+          path: dr-report.md
+          if-no-files-found: warn
+          retention-days: 90
       - name: Exercice d'alerte de bout en bout
         run: bash scripts/alert-drill.sh
 

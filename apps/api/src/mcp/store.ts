@@ -44,6 +44,8 @@ export interface McpServerStore {
   setStatus(tenant: TenantContext, id: string, status: McpServerStatus): Promise<boolean>;
   /** null : retire la photo. */
   setIcon(tenant: TenantContext, id: string, icon: string | null): Promise<boolean>;
+  /** Nom affiché (celui de la création, modifiable ensuite par un administrateur). */
+  rename(tenant: TenantContext, id: string, name: string): Promise<boolean>;
   delete(tenant: TenantContext, id: string): Promise<boolean>;
 }
 
@@ -157,6 +159,13 @@ export class PostgresMcpServerStore implements McpServerStore {
     });
   }
 
+  rename(tenant: TenantContext, id: string, name: string) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const result = await client.query("UPDATE mcp_servers SET name = $3, updated_at = now() WHERE id = $1 AND organization_id = $2", [id, tenant.organizationId, name]);
+      return (result.rowCount ?? 0) > 0;
+    });
+  }
+
   delete(tenant: TenantContext, id: string) {
     return withTenant(this.pool, tenant, async (client) => {
       const result = await client.query("DELETE FROM mcp_servers WHERE id = $1 AND organization_id = $2", [id, tenant.organizationId]);
@@ -225,6 +234,13 @@ export class MemoryMcpServerStore implements McpServerStore {
     const server = this.mine(tenant).find((item) => item.id === id);
     if (!server) return false;
     server.icon = icon;
+    return true;
+  }
+
+  async rename(tenant: TenantContext, id: string, name: string) {
+    const server = this.mine(tenant).find((item) => item.id === id);
+    if (!server) return false;
+    server.name = name;
     return true;
   }
 

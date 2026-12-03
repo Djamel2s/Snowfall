@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { mockApi } from './mock-api'
+import { menuAction, mockApi } from './mock-api'
 
 // Parcours : les réglages. « Mon compte » dans Paramètres, l'organisation dans
 // Administration (administrateurs), en rubriques ; un outil non installé reste visible.
@@ -162,7 +162,7 @@ test('mémoire : son propre panneau, désactivée par défaut, activée, faits c
   await expect(list).toContainText('Aucun souvenir trouvé.')
   await panel.getByRole('textbox').fill('')
 
-  await list.getByRole('button', { name: /Oublier « Travaille sur le dossier Orion/ }).click()
+  await menuAction(list, 'Travaille sur le dossier Orion', 'Supprimer', { confirm: true })
   await expect(list.getByText('Travaille sur le dossier Orion')).toHaveCount(0)
 
   // Tout oublier : deux clics.
@@ -179,14 +179,14 @@ test('connecteur OpenAPI : la spécification est lue dans le navigateur et envoy
   const api = await mockApi(page, { role: 'admin', platformTools: ['mcp'] })
   await openConnectors(page)
   await page.getByRole('button', { name: 'Nouveau connecteur' }).click()
-  const form = page.getByRole('form', { name: 'Connecteur personnalisé' })
-  await form.getByRole('radio', { name: /API décrite par une spécification/ }).click()
+  const form = page.getByRole('form', { name: 'Nouveau connecteur' })
+  await form.getByRole('radio', { name: 'API OpenAPI' }).click()
   await form.getByRole('textbox', { name: 'Nom' }).fill('Tickets')
-  await form.getByRole('textbox', { name: /Adresse du connecteur/ }).fill('https://api.example.com/v2')
+  await form.getByRole('textbox', { name: /Adresse de base de l.API/ }).fill('https://api.example.com/v2')
   const spec = { openapi: '3.1.0', info: { title: 'Tickets', version: '1' }, paths: { '/tickets': { get: { operationId: 'list' } } } }
-  await page.locator('.mcp-spec input[type=file]').setInputFiles({ name: 'tickets.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(spec)) })
-  await expect(page.locator('.mcp-spec')).toContainText('tickets.json')
-  await form.getByRole('button', { name: 'Ajouter', exact: true }).click()
+  await form.locator('input[type=file][accept*=json]').setInputFiles({ name: 'tickets.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(spec)) })
+  await expect(form).toContainText('tickets.json')
+  await form.getByRole('button', { name: 'Créer', exact: true }).click()
   await expect.poll(() => api.createdConnectors).toEqual([{ name: 'Tickets', url: 'https://api.example.com/v2', openapi: { spec } }])
   // Même parcours qu'un connecteur du catalogue : sa fiche s'ouvre sur le choix des outils.
   await expect(page.getByRole('region', { name: 'Tickets' }).getByRole('radio', { name: /Lecture seule/ })).toBeVisible()
@@ -196,11 +196,11 @@ test('connecteur personnalisé OAuth : rien d’obligatoire hormis l’adresse, 
   const api = await mockApi(page, { role: 'admin', platformTools: ['mcp'] })
   await openConnectors(page)
   await page.getByRole('button', { name: 'Nouveau connecteur' }).click()
-  const form = page.getByRole('form', { name: 'Connecteur personnalisé' })
-  await expect(form.getByRole('radio', { name: /Chacun avec son compte/ })).toHaveAttribute('aria-checked', 'true')
+  const form = page.getByRole('form', { name: 'Nouveau connecteur' })
+  await expect(form.getByRole('radio', { name: 'Compte de chacun' })).toHaveAttribute('aria-checked', 'true')
   await form.getByRole('textbox', { name: 'Nom' }).fill('Wiki')
-  await form.getByRole('textbox', { name: /Adresse du connecteur/ }).fill('https://wiki.example.com/mcp')
-  await form.getByRole('button', { name: 'Ajouter', exact: true }).click()
+  await form.getByRole('textbox', { name: /Adresse du serveur MCP/ }).fill('https://wiki.example.com/mcp')
+  await form.getByRole('button', { name: 'Créer', exact: true }).click()
   await expect.poll(() => api.createdConnectors).toEqual([{ name: 'Wiki', url: 'https://wiki.example.com/mcp', oauth: {} }])
   const card = page.getByRole('region', { name: 'Wiki' })
   await expect(card.getByRole('list', { name: 'Étapes' }).locator('[aria-current="step"]')).toHaveText(/Connexion/)

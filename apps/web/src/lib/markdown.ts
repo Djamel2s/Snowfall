@@ -21,7 +21,7 @@ export type Align = 'left' | 'center' | 'right' | null
 export type Block =
   | { type: 'heading'; level: number; children: Inline[] }
   | { type: 'paragraph'; children: Inline[] }
-  | { type: 'code'; lang: string; text: string }
+  | { type: 'code'; lang: string; text: string; open?: true }
   | { type: 'list'; ordered: boolean; start: number; items: Block[][] }
   | { type: 'quote'; children: Block[] }
   | { type: 'table'; align: Align[]; head: Inline[][]; rows: Inline[][][] }
@@ -66,6 +66,8 @@ export function parseInline(source: string): Inline[] {
     text = ''
   }
 
+  // Calculé au premier « $ » rencontré, une fois pour tout le texte.
+  let closers: Int32Array | undefined
   let i = 0
   while (i < source.length) {
     const char = source[i]!
@@ -86,7 +88,8 @@ export function parseInline(source: string): Inline[] {
 
     // $$ … $$ et $ … $ (règles de Pandoc : « 5 $ et 10 $ » reste du texte).
     if (char === '$') {
-      const math = inlineDollar(source, i)
+      closers ??= dollarClosers(source)
+      const math = inlineDollar(source, i, closers)
       if (math) {
         flush()
         out.push({ type: 'math', tex: math.tex, display: math.display })
@@ -185,23 +188,39 @@ export function parseInline(source: string): Inline[] {
  * $…$ : le premier $ suivi d'autre chose qu'un espace, le second précédé d'autre
  * chose qu'un espace et non suivi d'un chiffre ; jamais sur plusieurs lignes.
  */
-function inlineDollar(source: string, at: number): { tex: string; display: boolean; end: number } | null {
-  // Fenêtre bornée : un texte piégé (des milliers de « $ ») reste linéaire.
-  const scope = source.slice(0, at + MAX_TEX)
-  if (scope.startsWith('$$', at)) {
-    const end = scope.indexOf('$$', at + 2)
+/**
+ * Pour chaque position, le prochain « $ » qui peut fermer une formule $…$
+ * (pas échappé, pas précédé d'un espace, pas suivi d'un chiffre), sinon -1.
+ * Qu'un « $ » ferme ne dépend que de ses voisins, pas de l'ouverture : on le
+ * calcule une fois, de droite à gauche. Sans cela, chaque « $ » relisait tous
+ * les suivants, et un texte piégé de milliers de « $ » gelait la page.
+ */
+const BACKSLASH = String.fromCharCode(92)
+
+function dollarClosers(source: string): Int32Array {
+  const next = new Int32Array(source.length + 1).fill(-1)
+  for (let at = source.length - 1; at > 0; at--) {
+    const before = source[at - 1]!
+    const after = source[at + 1] ?? ''
+    const closes = source[at] === '$' && before !== BACKSLASH && !/\s/.test(before) && !/\d/.test(after)
+    next[at] = closes ? at : next[at + 1]!
+  }
+  return next
+}
+
+function inlineDollar(source: string, at: number, closers: Int32Array): { tex: string; display: boolean; end: number } | null {
+  if (source.startsWith('$$', at)) {
+    // Fenêtre bornée : un texte piégé (des milliers de « $$ ») reste linéaire.
+    const end = source.slice(0, at + MAX_TEX).indexOf('$$', at + 2)
     return end > at + 2 ? { tex: source.slice(at + 2, end).trim(), display: true, end: end + 2 } : null
   }
   const first = source[at + 1]
   if (!first || /\s|\$/.test(first)) return null
-  const lineEnd = scope.indexOf('\n', at)
-  const limit = lineEnd === -1 ? scope.length : lineEnd
-  for (let end = scope.indexOf('$', at + 1); end !== -1 && end < limit; end = scope.indexOf('$', end + 1)) {
-    if (source[end - 1] === '\\') continue
-    if (/\s/.test(source[end - 1]!) || /\d/.test(source[end + 1] ?? '')) continue
-    return { tex: source.slice(at + 1, end), display: false, end: end + 1 }
-  }
-  return null
+  const end = closers[at + 1]!
+  // Sur la même ligne, et dans la longueur maximale d'une formule.
+  if (end === -1 || end >= at + MAX_TEX) return null
+  const tex = source.slice(at + 1, end)
+  return /[\r\n]/.test(tex) ? null : { tex, display: false, end: end + 1 }
 }
 
 function findClosing(source: string, mark: string, from: number) {
@@ -269,8 +288,10 @@ function parseBlocks(lines: string[]): Block[] {
       const body: string[] = []
       i++
       while (i < lines.length && !lines[i]!.trim().startsWith(marker)) body.push(lines[i++]!)
+      // Pas de fin de bloc : la réponse est encore en train de l'écrire.
+      const open = i >= lines.length
       i++
-      blocks.push({ type: 'code', lang: fence[2]!.toLowerCase(), text: body.join('\n') })
+      blocks.push({ type: 'code', lang: fence[2]!.toLowerCase(), text: body.join('\n'), ...(open ? { open: true as const } : {}) })
       continue
     }
 

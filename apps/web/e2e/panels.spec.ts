@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { fakeAgent, mockApi } from './mock-api'
+import { fakeAgent, menuAction, mockApi } from './mock-api'
 
 // Parcours : une conversation n'entre dans l'historique qu'au premier message ;
 // tous les panneaux suivent le même format (Nouveau…, recherche, sections) ;
@@ -67,7 +67,7 @@ test('projet : liste, page du projet (conversations, bases de connaissances), re
   await page.getByPlaceholder(/Posez votre question/).waitFor()
   await open(page, 'Projets')
   await page.getByRole('textbox', { name: 'Rechercher un projet' }).fill('offres')
-  await page.getByRole('button', { name: /Appel d’offres 2027/ }).click()
+  await page.getByRole('button', { name: 'Appel d’offres 2027', exact: true }).click()
   // Les documents vivent dans la bibliothèque : le projet y rattache des bases.
   const bases = page.getByRole('region', { name: 'Bases de connaissances' })
   await expect(bases).toContainText('Aucune base')
@@ -78,16 +78,62 @@ test('projet : liste, page du projet (conversations, bases de connaissances), re
   await expect(page.getByRole('button', { name: 'Nouveau projet' })).toBeVisible()
 })
 
+test('projets épinglés : comme les conversations, en tête ; gardés au rechargement ; « ⋯ » renomme et supprime', async ({ page }) => {
+  await mockApi(page)
+  const projects = [
+    { id: 'p1', name: 'Appel d’offres 2027', createdAt: '2026-10-01', updatedAt: '2026-10-01', conversationCount: 0 },
+    { id: 'p2', name: 'Chantier', createdAt: '2026-10-02', updatedAt: '2026-10-02', conversationCount: 0 },
+  ]
+  const calls: string[] = []
+  await page.route('**/api/projects', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { projects } }) : route.fallback()))
+  await page.route('**/api/projects/*', async (route) => {
+    const request = route.request()
+    const id = request.url().split('/').at(-1)!
+    calls.push(`${request.method()}:${id}`)
+    if (request.method() === 'DELETE') return route.fulfill({ status: 204 })
+    const project = projects.find((item) => item.id === id)!
+    Object.assign(project, request.postDataJSON() as object)
+    return route.fulfill({ json: { project } })
+  })
+  await page.goto('/')
+  await page.getByPlaceholder(/Posez votre question/).waitFor()
+  await open(page, 'Projets')
+  const pinned = page.getByRole('region', { name: 'Épinglés' })
+  const others = page.getByRole('region', { name: 'PROJETS', exact: true })
+  await expect(pinned).toContainText('Aucun projet épinglé.')
+
+  await menuAction(others, 'Chantier', 'Épingler')
+  await expect(pinned.getByRole('button', { name: 'Chantier', exact: true })).toBeVisible()
+  await expect(others.getByRole('button', { name: 'Chantier', exact: true })).toHaveCount(0)
+  // Préférence de ce navigateur : gardée au rechargement.
+  await page.reload()
+  await page.getByPlaceholder(/Posez votre question/).waitFor()
+  await open(page, 'Projets')
+  await expect(pinned.getByRole('button', { name: 'Chantier', exact: true })).toBeVisible()
+  await menuAction(pinned, 'Chantier', 'Désépingler')
+  await expect(others.getByRole('button', { name: 'Chantier', exact: true })).toBeVisible()
+
+  // Modifier, puis supprimer (deux clics).
+  // Modifier : le formulaire de création, pré-rempli ; enregistré d'un clic.
+  await menuAction(others, 'Chantier', 'Modifier')
+  const form = page.getByRole('form', { name: 'Modifier le projet' })
+  await form.getByRole('textbox', { name: 'Nom du projet' }).fill('Chantier Nord')
+  await form.getByRole('button', { name: 'Enregistrer', exact: true }).click()
+  await expect.poll(() => calls).toContain('PATCH:p2')
+  await menuAction(others, 'Appel d’offres 2027', 'Supprimer', { confirm: true })
+  await expect.poll(() => calls).toContain('DELETE:p1')
+})
+
 test('studio d’agent ouvert : aller dans Conversations le referme', async ({ page }) => {
   await mockApi(page, { agents: [fakeAgent('Juriste', { mine: true })] })
   await page.goto('/')
   await page.getByPlaceholder(/Posez votre question/).waitFor()
   await open(page, 'Agents')
-  await page.getByRole('button', { name: 'Modifier Juriste' }).click()
+  await menuAction(page, 'Juriste', 'Modifier')
   await expect(page.getByRole('form', { name: 'Modifier l’agent' })).toBeVisible()
   await open(page, 'Agents')
   await expect(page.getByRole('form', { name: 'Modifier l’agent' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Modifier Juriste' }).click()
+  await menuAction(page, 'Juriste', 'Modifier')
   await open(page, 'Conversations')
   await expect(page.getByRole('form', { name: 'Modifier l’agent' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Nouvelle conversation' }).first()).toBeVisible()

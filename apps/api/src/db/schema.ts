@@ -220,18 +220,62 @@ export const auditEvents = pgTable(
     ip: text("ip"),
     requestId: text("request_id"),
     details: jsonb("details").notNull().default({}),
+    // Chaîne d'intégrité (posée par la base, jamais par l'application) : numéro
+    // d'ordre, empreinte de l'événement précédent, empreinte SHA-256 de celui-ci.
+    // Modifier ou supprimer un événement casse la chaîne (npm run audit:verify).
+    seq: bigint("seq", { mode: "number" }).notNull(),
+    prevHash: text("prev_hash"),
+    hash: text("hash").notNull(),
   },
   (table) => [
     index("audit_events_occurred_idx").on(table.occurredAt),
     index("audit_events_org_occurred_idx").on(table.organizationId, table.occurredAt),
+    unique("audit_events_seq_unique").on(table.seq),
     check(
       "audit_events_outcome_check",
       sql`${table.outcome} IN ('success', 'failure', 'denied')`,
     ),
+    check("audit_events_hash_check", sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
   ],
 );
 
-export const agentProviders = ["mistral", "openai", "anthropic", "google", "local", "custom"] as const;
+// Tête de la chaîne d'audit (une seule ligne) : dernier numéro et dernière
+// empreinte. Verrouillée par le déclencheur à chaque événement (ordre strict).
+export const auditChainHead = pgTable(
+  "audit_chain_head",
+  {
+    id: integer("id").primaryKey(),
+    seq: bigint("seq", { mode: "number" }).notNull(),
+    hash: text("hash"),
+  },
+  (table) => [check("audit_chain_head_single", sql`${table.id} = 1`)],
+);
+
+// Fournisseurs préréglés compatibles OpenAI (llm/presets.ts) : même liste que
+// presetProviderIds (llm/types.ts), vérifiée par un test et au démarrage (schema-check).
+export const presetProviders = [
+  "groq",
+  "deepseek",
+  "xai",
+  "openrouter",
+  "together",
+  "fireworks",
+  "cerebras",
+  "deepinfra",
+  "huggingface",
+  "sambanova",
+  "moonshot",
+  "scaleway",
+] as const;
+/** Fournisseurs servis par une clé saisie dans l'interface. */
+export const keyProviderNames = ["mistral", "openai", "anthropic", "google", ...presetProviders] as const;
+export const agentProviders = ["mistral", "openai", "anthropic", "google", ...presetProviders, "local", "custom"] as const;
+/** Autorisés d'office dans une nouvelle organisation : les préréglés, un administrateur les ouvre. */
+export const defaultAllowedProviders = ["mistral", "openai", "anthropic", "google", "local", "custom"] as const;
+
+const sqlList = (values: readonly string[]) => sql.raw(values.map((value) => `'${value}'`).join(", "));
+const providerList = sqlList(agentProviders);
+const keyProviderList = sqlList(keyProviderNames);
 
 // Agents partagés au sein d'une organisation. Nom, avatar et instructions
 // sont chiffrés ensemble (profile_enc) ; seuls fournisseur et modèle restent
@@ -259,7 +303,7 @@ export const agents = pgTable.withRLS(
     unique("agents_id_org_unique").on(table.id, table.organizationId),
     check(
       "agents_provider_check",
-      sql`${table.provider} IN ('mistral', 'openai', 'anthropic', 'google', 'local', 'custom')`,
+      sql`${table.provider} IN (${providerList})`,
     ),
     check("agents_model_check", sql`length(${table.model}) BETWEEN 1 AND 120`),
     // Lecture : son auteur, un administrateur, ou une autorisation (personne, groupe,
@@ -351,7 +395,7 @@ export const conversations = pgTable.withRLS(
     check(
       "conversations_model_check",
       sql`(${table.modelProvider} IS NULL AND ${table.modelId} IS NULL) OR (
-        ${table.modelProvider} IN ('mistral', 'openai', 'anthropic', 'google', 'local', 'custom')
+        ${table.modelProvider} IN (${providerList})
         AND length(${table.modelId}) BETWEEN 1 AND 120
         AND ${table.agentId} IS NULL)`,
     ),
@@ -416,7 +460,6 @@ export const messages = pgTable.withRLS(
   ],
 );
 
-const providerList = sql.raw(agentProviders.map((provider) => `'${provider}'`).join(", "));
 
 // Réglages d'administration propres à chaque organisation.
 export const organizationSettings = pgTable.withRLS(
@@ -430,9 +473,11 @@ export const organizationSettings = pgTable.withRLS(
     allowedProviders: text("allowed_providers")
       .array()
       .notNull()
-      .default(sql`ARRAY[${providerList}]::text[]`),
+      .default(sql`ARRAY[${sqlList(defaultAllowedProviders)}]::text[]`),
     // Plafond mensuel de tokens (entrée + sortie) ; NULL = illimité.
     monthlyTokenLimit: bigint("monthly_token_limit", { mode: "number" }),
+    // Plafond mensuel de tokens de chaque membre (30 millions par défaut, remis à zéro le 1er) ; NULL = illimité.
+    memberTokenLimit: bigint("member_token_limit", { mode: "number" }).default(30_000_000),
     // Plafonds mensuels par fournisseur : { "openai": 2000000, ... }.
     providerTokenLimits: jsonb("provider_token_limits").notNull().default({}),
     // Routage automatique (conversations sans agent ni modèle choisi) : {fast, strong}.
@@ -481,6 +526,7 @@ export const organizationSettings = pgTable.withRLS(
       "organization_settings_limit_check",
       sql`${table.monthlyTokenLimit} IS NULL OR ${table.monthlyTokenLimit} > 0`,
     ),
+    check("organization_settings_member_token_limit_check", sql`${table.memberTokenLimit} IS NULL OR ${table.memberTokenLimit} > 0`),
     check(
       "organization_settings_provider_limits_check",
       sql`jsonb_typeof(${table.providerTokenLimits}) = 'object'`,
@@ -504,9 +550,60 @@ export const organizationSettings = pgTable.withRLS(
     ),
     check(
       "organization_settings_personal_keys_check",
-      sql`${table.personalKeyProviders} <@ ARRAY['mistral', 'openai', 'anthropic', 'google']::text[]`,
+      sql`${table.personalKeyProviders} <@ ARRAY[${keyProviderList}]::text[]`,
     ),
     tenantPolicy("organization_settings_tenant", table.organizationId),
+  ],
+);
+
+// ---- Budget propre à un membre --------------------------------------------------
+// Exception au budget par défaut des membres (organization_settings.member_budget_cents) :
+// une ligne = un montant à part pour cette personne (null : illimité pour elle).
+// Lue par la personne elle-même et par les administrateurs ; écrite par les administrateurs.
+// Départ de l'organisation : la ligne part avec l'appartenance.
+export const memberBudgets = pgTable.withRLS(
+  "member_budgets",
+  {
+    organizationId: uuid("organization_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    budgetCents: bigint("budget_cents", { mode: "number" }),
+    updatedBy: uuid("updated_by").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.userId] }),
+    foreignKey({
+      name: "member_budgets_membership_fk",
+      columns: [table.organizationId, table.userId],
+      foreignColumns: [organizationMembers.organizationId, organizationMembers.userId],
+    }).onDelete("cascade"),
+    // 0 € : plus aucune réponse payée par l'organisation ; plafond à 1 000 000 €.
+    check("member_budgets_amount_check", sql`${table.budgetCents} IS NULL OR ${table.budgetCents} BETWEEN 0 AND 100000000`),
+    pgPolicy("member_budgets_read", {
+      as: "permissive",
+      for: "select",
+      to: "public",
+      using: sql`${table.organizationId} = ${currentOrganization} AND (${table.userId} = ${currentUser} OR snowfall_is_admin())`,
+    }),
+    pgPolicy("member_budgets_admin_insert", {
+      as: "permissive",
+      for: "insert",
+      to: "public",
+      withCheck: sql`${table.organizationId} = ${currentOrganization} AND ${table.updatedBy} = ${currentUser} AND snowfall_is_admin()`,
+    }),
+    pgPolicy("member_budgets_admin_update", {
+      as: "permissive",
+      for: "update",
+      to: "public",
+      using: sql`${table.organizationId} = ${currentOrganization} AND snowfall_is_admin()`,
+      withCheck: sql`${table.organizationId} = ${currentOrganization} AND ${table.updatedBy} = ${currentUser} AND snowfall_is_admin()`,
+    }),
+    pgPolicy("member_budgets_admin_delete", {
+      as: "permissive",
+      for: "delete",
+      to: "public",
+      using: sql`${table.organizationId} = ${currentOrganization} AND snowfall_is_admin()`,
+    }),
   ],
 );
 
@@ -529,7 +626,7 @@ export const organizationModelKeys = pgTable.withRLS(
   },
   (table) => [
     primaryKey({ columns: [table.organizationId, table.provider] }),
-    check("organization_model_keys_provider_check", sql`${table.provider} IN ('mistral', 'openai', 'anthropic', 'google')`),
+    check("organization_model_keys_provider_check", sql`${table.provider} IN (${keyProviderList})`),
     check("organization_model_keys_hint_check", sql`${table.hint} ~ '^[A-Za-z0-9_-]{0,4}$'`),
     tenantPolicy("organization_model_keys_tenant", table.organizationId),
   ],
@@ -554,7 +651,7 @@ export const userModelKeys = pgTable.withRLS(
       columns: [table.organizationId, table.userId],
       foreignColumns: [organizationMembers.organizationId, organizationMembers.userId],
     }).onDelete("cascade"),
-    check("user_model_keys_provider_check", sql`${table.provider} IN ('mistral', 'openai', 'anthropic', 'google')`),
+    check("user_model_keys_provider_check", sql`${table.provider} IN (${keyProviderList})`),
     check("user_model_keys_hint_check", sql`${table.hint} ~ '^[A-Za-z0-9_-]{0,4}$'`),
     tenantPolicy("user_model_keys_owner", table.organizationId, table.userId),
   ],
@@ -571,17 +668,26 @@ export const organizationModelProviders = pgTable.withRLS(
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    // custom : service en ligne (HTTPS publique) ; local : serveur de la liste blanche
+    // de la plateforme (LOCAL_LLM_ALLOWED_HOSTS), revérifiée avant chaque appel.
+    kind: text("kind").notNull().default("custom"),
     baseUrl: text("base_url").notNull(),
     // Chiffrée (contrainte posée dans la migration) ; facultative (serveur sans clé).
     apiKey: text("api_key"),
     hint: text("hint"),
+    // Photo choisie comme logo (data URL WebP, PNG ou JPEG, chiffrée) ; NULL : logo par défaut.
+    icon: text("icon"),
     createdBy: uuid("created_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     index("organization_model_providers_org_idx").on(table.organizationId, table.createdAt),
     check("organization_model_providers_name_check", sql`length(${table.name}) BETWEEN 1 AND 60`),
-    check("organization_model_providers_url_check", sql`${table.baseUrl} LIKE 'https://%' AND length(${table.baseUrl}) <= 500`),
+    check("organization_model_providers_kind_check", sql`${table.kind} IN ('custom', 'local')`),
+    check(
+      "organization_model_providers_url_check",
+      sql`length(${table.baseUrl}) <= 500 AND (${table.baseUrl} LIKE 'https://%' OR (${table.kind} = 'local' AND ${table.baseUrl} LIKE 'http://%'))`,
+    ),
     check("organization_model_providers_hint_check", sql`${table.hint} IS NULL OR ${table.hint} ~ '^[A-Za-z0-9_-]{0,4}$'`),
     check("organization_model_providers_key_check", sql`(${table.apiKey} IS NULL) = (${table.hint} IS NULL)`),
     tenantPolicy("organization_model_providers_tenant", table.organizationId),
@@ -644,6 +750,35 @@ export const tokenUsage = pgTable.withRLS(
   ],
 );
 
+// Ma consommation jour par jour, par modèle et par agent (page « Ma consommation »).
+// Propre à la personne : RLS par organisation ET par personne (un administrateur
+// ne la lit pas ; il a token_usage, agrégé). Agent : son identifiant, chaîne vide
+// pour une question posée directement à un modèle. Aucun contenu.
+export const usageDaily = pgTable.withRLS(
+  "usage_daily",
+  {
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull(),
+    day: date("day").notNull(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull().default(""),
+    agentId: text("agent_id").notNull().default(""),
+    inputTokens: bigint("input_tokens", { mode: "number" }).notNull().default(0),
+    outputTokens: bigint("output_tokens", { mode: "number" }).notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.userId, table.day, table.provider, table.model, table.agentId] }),
+    check("usage_daily_provider_check", sql`${table.provider} IN (${providerList}, 'echo')`),
+    check("usage_daily_model_check", sql`length(${table.model}) <= 120`),
+    check("usage_daily_agent_check", sql`${table.agentId} = '' OR ${table.agentId} ~ '^[0-9a-f-]{36}$'`),
+    check("usage_daily_counts_check", sql`${table.inputTokens} >= 0 AND ${table.outputTokens} >= 0`),
+    tenantPolicy("usage_daily_owner", table.organizationId, table.userId),
+  ],
+);
+
 // Projets personnels : regroupent des conversations. Nom chiffré.
 export const projects = pgTable.withRLS(
   "projects",
@@ -652,6 +787,8 @@ export const projects = pgTable.withRLS(
     organizationId: uuid("organization_id").notNull(),
     userId: uuid("user_id").notNull(),
     name: text("name").notNull(),
+    // Photo choisie comme icône (data URL WebP, PNG ou JPEG, chiffrée) ; NULL : dossier par défaut.
+    icon: text("icon"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -1256,6 +1393,49 @@ export const prompts = pgTable.withRLS(
   ],
 );
 
+// ---- Composants de maquette --------------------------------------------------------
+// Bibliothèque de l'organisation (comme celle d'une équipe Figma) : un élément de maquette
+// enregistré sous un nom, que les maquettes suivantes réutilisent (data-component="Nom").
+// Nom et HTML chiffrés. Lecture : toute l'organisation ; ajout : en son propre nom ;
+// suppression : l'auteur ou un administrateur ; mise à jour : rotation des clés seulement
+// (tâche système, sans utilisateur). Chiffrement imposé par la base (migration).
+export const designComponents = pgTable.withRLS(
+  "design_components",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull(),
+    name: text("name").notNull(),
+    html: text("html").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("design_components_organization_idx").on(table.organizationId, table.createdAt),
+    pgPolicy("design_components_read", { as: "permissive", for: "select", to: "public", using: sql`${table.organizationId} = ${currentOrganization}` }),
+    pgPolicy("design_components_insert", {
+      as: "permissive",
+      for: "insert",
+      to: "public",
+      withCheck: sql`${table.organizationId} = ${currentOrganization} AND ${table.userId} = ${currentUser}`,
+    }),
+    pgPolicy("design_components_delete", {
+      as: "permissive",
+      for: "delete",
+      to: "public",
+      using: sql`${table.organizationId} = ${currentOrganization} AND (${table.userId} = ${currentUser} OR snowfall_is_admin())`,
+    }),
+    pgPolicy("design_components_rotation", {
+      as: "permissive",
+      for: "update",
+      to: "public",
+      using: sql`${table.organizationId} = ${currentOrganization} AND ${currentUser} IS NULL`,
+      withCheck: sql`${table.organizationId} = ${currentOrganization} AND ${currentUser} IS NULL`,
+    }),
+  ],
+);
+
 // ---- Groupes de membres et droits fins ----------------------------------------------
 // Groupes (gérés par les administrateurs) et autorisations par agent ou par prompt :
 // une personne, un groupe ou toute l'organisation ; lecture ou modification.
@@ -1769,13 +1949,18 @@ export const agentSchedules = pgTable.withRLS(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    agentId: uuid("agent_id").notNull(),
-    conversationId: uuid("conversation_id")
-      .notNull()
-      .references(() => conversations.id, { onDelete: "cascade" }),
+    // Ce qu'elle lance : un agent, un workflow, ou un modèle d'IA (ni agent ni workflow :
+    // le modèle est celui de SA conversation).
+    agentId: uuid("agent_id"),
+    workflowId: uuid("workflow_id"),
+    // Agent : SA conversation (les résultats s'y suivent). Workflow : aucune, chaque exécution a la sienne.
+    conversationId: uuid("conversation_id").references(() => conversations.id, { onDelete: "cascade" }),
     nameEnc: text("name_enc").notNull(),
     promptEnc: text("prompt_enc").notNull(),
+    // schedule (heure), knowledge (document ajouté), manual (bouton), webhook (appel d'une application).
     kind: text("kind").notNull(),
+    // Appel d'une application : empreinte SHA-256 du jeton de l'adresse (le jeton n'est montré qu'une fois).
+    hookHash: text("hook_hash"),
     cadence: text("cadence"),
     hour: integer("hour"),
     weekday: integer("weekday"),
@@ -1794,14 +1979,98 @@ export const agentSchedules = pgTable.withRLS(
   (table) => [
     index("agent_schedules_due_idx").on(table.enabled, table.nextRunAt),
     index("agent_schedules_owner_idx").on(table.organizationId, table.userId),
-    check("agent_schedules_kind_check", sql`${table.kind} IN ('schedule', 'knowledge')`),
+    check("agent_schedules_kind_check", sql`${table.kind} IN ('schedule', 'knowledge', 'manual', 'webhook')`),
     check(
       "agent_schedules_rule_check",
-      sql`(${table.kind} = 'knowledge' AND ${table.cadence} IS NULL) OR (${table.kind} = 'schedule' AND ${table.cadence} IN ('daily', 'weekly') AND ${table.hour} BETWEEN 0 AND 23 AND (${table.cadence} = 'daily' OR ${table.weekday} BETWEEN 0 AND 6))`,
+      sql`(${table.kind} IN ('knowledge', 'manual', 'webhook') AND ${table.cadence} IS NULL) OR (${table.kind} = 'schedule' AND ${table.cadence} IN ('daily', 'weekly') AND ${table.hour} BETWEEN 0 AND 23 AND (${table.cadence} = 'daily' OR ${table.weekday} BETWEEN 0 AND 6))`,
     ),
+    // Workflow : sans conversation ; agent ou modèle : avec la leur.
+    check("agent_schedules_target_check", sql`(${table.workflowId} IS NULL) <> (${table.conversationId} IS NULL) AND (${table.agentId} IS NULL OR ${table.workflowId} IS NULL)`),
+    check("agent_schedules_hook_check", sql`(${table.kind} = 'webhook') = (${table.hookHash} IS NOT NULL) AND (${table.hookHash} IS NULL OR ${table.hookHash} ~ '^[a-f0-9]{64}$')`),
+    uniqueIndex("agent_schedules_hook_idx").on(table.hookHash),
+    // Le workflow d'une tâche est forcément celui de SON auteur.
+    foreignKey({
+      name: "agent_schedules_workflow_fk",
+      columns: [table.workflowId, table.organizationId, table.userId],
+      foreignColumns: [workflows.id, workflows.organizationId, workflows.userId],
+    }).onDelete("cascade"),
     check("agent_schedules_status_check", sql`${table.lastStatus} IS NULL OR ${table.lastStatus} IN ('done', 'paused', 'error', 'skipped')`),
     check("agent_schedules_timezone_check", sql`length(${table.timezone}) BETWEEN 1 AND 64`),
     tenantPolicy("agent_schedules_owner", table.organizationId, table.userId),
+  ],
+);
+
+// ---- Workflows ------------------------------------------------------------------
+// Une suite d'étapes (un agent, ou un outil seul) exécutée dans UNE conversation
+// dédiée, chaque étape par la même route qu'un message (quotas, règle de deux,
+// validations, audit). Privé à son auteur ; nom et étapes chiffrés.
+export const workflows = pgTable.withRLS(
+  "workflows",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    nameEnc: text("name_enc").notNull(),
+    // { steps: [...] } en JSON, chiffré.
+    definitionEnc: text("definition_enc").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("workflows_owner_idx").on(table.organizationId, table.userId),
+    unique("workflows_id_org_user_unique").on(table.id, table.organizationId, table.userId),
+    foreignKey({
+      name: "workflows_membership_fk",
+      columns: [table.organizationId, table.userId],
+      foreignColumns: [organizationMembers.organizationId, organizationMembers.userId],
+    }).onDelete("cascade"),
+    tenantPolicy("workflows_owner", table.organizationId, table.userId),
+  ],
+);
+
+// Une exécution : les étapes figées au lancement (une modification du workflow ne
+// change pas une exécution en cours), l'étape suivante, et son état. Le workflow et
+// la conversation appartiennent forcément au MÊME auteur (clés étrangères composites).
+export const workflowRuns = pgTable.withRLS(
+  "workflow_runs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    workflowId: uuid("workflow_id").notNull(),
+    conversationId: uuid("conversation_id").notNull(),
+    scheduleId: uuid("schedule_id"),
+    definitionEnc: text("definition_enc").notNull(),
+    // Données reçues avec le déclencheur (appel d'une application, documents) : chiffrées.
+    inputEnc: text("input_enc"),
+    // Déclenché par un contenu externe : chaque réponse démarre « exposée » (règle de deux).
+    untrusted: boolean("untrusted").notNull().default(false),
+    step: integer("step").notNull().default(0),
+    status: text("status").notNull(),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("workflow_runs_owner_idx").on(table.organizationId, table.userId, table.createdAt),
+    foreignKey({
+      name: "workflow_runs_workflow_fk",
+      columns: [table.workflowId, table.organizationId, table.userId],
+      foreignColumns: [workflows.id, workflows.organizationId, workflows.userId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "workflow_runs_conversation_fk",
+      columns: [table.conversationId, table.organizationId, table.userId],
+      foreignColumns: [conversations.id, conversations.organizationId, conversations.userId],
+    }).onDelete("cascade"),
+    check("workflow_runs_status_check", sql`${table.status} IN ('running', 'waiting', 'done', 'error', 'stopped')`),
+    check("workflow_runs_step_check", sql`${table.step} BETWEEN 0 AND 20`),
+    check("workflow_runs_error_check", sql`${table.error} IS NULL OR ${table.error} ~ '^[a-z_]{1,40}$'`),
+    tenantPolicy("workflow_runs_owner", table.organizationId, table.userId),
   ],
 );
 

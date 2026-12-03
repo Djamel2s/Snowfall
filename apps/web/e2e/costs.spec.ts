@@ -38,6 +38,11 @@ test('coûts : dépenses par modèle, tarif manquant signalé puis saisi, budget
   await page.getByLabel('OpenAI · gpt-x · Sortie').fill('10')
   await page.getByLabel('Images créées par membre').fill('30')
   await page.getByLabel('Durée au plus (s)').fill('120')
+  // Tokens de chaque membre : 30 millions par défaut, renouvelés le 1er du mois.
+  const perMember = page.getByLabel('Chaque membre (tokens)')
+  await expect(perMember).toHaveValue('30000000')
+  await expect(page.getByText('Les tokens se renouvellent le 1er de chaque mois.')).toBeVisible()
+  await perMember.fill('50000')
   // Saisi puis enregistré directement, sans quitter le champ.
   await page.getByLabel('Par membre (€)').fill('20')
   await page.getByRole('button', { name: 'Enregistrer' }).click()
@@ -48,6 +53,7 @@ test('coûts : dépenses par modèle, tarif manquant signalé puis saisi, budget
   expect(saved.prices.models['mistral:mistral-large-latest']).toEqual({ input: 2, output: 6 })
   expect([saved.memberMonthlyBudget, saved.monthlyBudget, saved.responseMaxSeconds]).toEqual([20, 100, 120])
   expect(saved.memberToolLimits).toEqual({ image: 30 })
+  expect(saved.memberMonthlyTokenLimit).toBe(50_000)
   expect(api.unknown).toEqual([])
 })
 
@@ -63,5 +69,8 @@ test('membre : ses dépenses face à son budget, ses quotas d’outils ; jamais 
   await expect(usage).toContainText(/3,20\s€ \/ 20,00\s€/)
   await expect(usage).toContainText('Recherches et pages web par membre')
   await expect(usage).toContainText('4 / 50')
+  // Mes tokens du mois face à mon plafond.
+  await expect(usage).toContainText('Mes tokens')
+  await expect(usage).toContainText(/1\s?000 \/ 30\s?000\s?000/)
   await expect(page.getByRole('tab', { name: 'Coûts' })).toHaveCount(0)
 })

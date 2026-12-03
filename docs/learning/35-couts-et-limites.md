@@ -10,7 +10,8 @@ monopoliser le GPU qui sert les images de tout le monde.
 
 Trois leviers, du plus fin au plus large :
 1. **par réponse** : jetons et durée au plus (la boucle d'agent s'arrête) ;
-2. **par membre** : budget en euros et quotas d'outils ;
+2. **par membre** : jetons du mois (30 millions par défaut), budget en euros et
+   quotas d'outils ;
 3. **par organisation** : budget en euros, quotas de jetons et d'outils.
 
 ## 2. Compter par modèle, calculer à la lecture
@@ -50,16 +51,34 @@ organisation peut les **réduire**, jamais les **augmenter** : `min(organisation
 plateforme)`. Un test le vérifie dans les deux sens, et une mutation (prendre la
 valeur de l'organisation telle quelle) le fait échouer.
 
-## 5. Ce que chacun voit
+## 5. Un plafond de jetons par membre, renouvelé le 1er
 
-- **Le membre** : ses dépenses face à son budget, ses quotas d'outils.
+Le plafond de l'organisation protège la facture, pas l'équité : une seule
+personne peut l'épuiser pour tout le monde. D'où un plafond **par membre** :
+30 millions de jetons par mois par défaut, le même pour chacun, réglable (ou
+illimité) par un administrateur dans Coûts.
+
+Pourquoi en jetons et pas seulement en euros ? Le budget en euros dépend des
+tarifs saisis ; un modèle sans tarif n'y compte pas. Les jetons, eux, sont
+toujours comptés : le plafond marche dès le premier jour, même sans tarif.
+
+« Renouvelé le 1er » ne demande **aucune tâche planifiée** : chaque ligne de
+consommation porte sa période (le 1er du mois, en UTC). Le 1er, la période
+change, la somme du mois repart de zéro ; rien à effacer, et l'historique reste.
+Une clé personnelle n'est pas comptée (ce n'est pas l'organisation qui paie).
+
+## 6. Ce que chacun voit
+
+- **Le membre** : ses jetons face à son plafond, ses dépenses face à son
+  budget, ses quotas d'outils.
 - **L'administrateur** : les totaux de l'organisation, par modèle et par outil.
 - **Personne** : de classement des dépenses par personne (risque de
   surveillance des salariés, AIPD).
 
-## 6. À retenir
+## 7. À retenir
 
 - Compter la **quantité** (jetons, appels), calculer le **prix** à la lecture.
 - Un chiffre inconnu se signale, il ne s'invente pas.
 - Une limite se vérifie au plus près de la dépense (chaque outil).
+- Une remise à zéro mensuelle = une clé de période, pas un effacement.
 - Les limites s'emboîtent : réponse ⊂ membre ⊂ organisation ⊂ plateforme.

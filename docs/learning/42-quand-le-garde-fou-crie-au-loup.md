@@ -42,6 +42,14 @@ retirés) est écarté avant d'être numéroté. Pour un nom rare, l'agent reço
 « aucun résultat » : la réponse reste honnête et aucune source parasite n'apparaît.
 Limite : un résultat qui contient un des mots par hasard passe encore.
 
+### Et quand le moteur ne répond pas du tout ?
+
+Troisième cas, distinct : les moteurs refusent (« trop de requêtes »). Avant,
+l'agent recevait « aucun résultat » et pouvait conclure « cette personne n'existe
+pas ». Or « je n'ai pas pu chercher » n'est pas « il n'y a rien ». SearXNG dit
+quels moteurs n'ont pas répondu : Snowfall réessaie une fois, puis annonce à
+l'agent une recherche **indisponible**, avec la consigne de ne rien en conclure.
+
 ## 4. Voir un document sans l'ouvrir
 
 Les documents produits par les agents (Word, PowerPoint, Excel, PDF) ont

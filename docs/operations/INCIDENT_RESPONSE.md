@@ -89,9 +89,12 @@ Actions correctives : action — responsable — échéance
 | Exercice | Fréquence | Comment | Preuve |
 |---|---|---|---|
 | Restauration complète | Mensuel (et en CI) | `scripts/restore-drill.sh` ; en production : `backup-verify` (RUNBOOK § 13) | Lignes `restore_test_ok`, `drill_restore_ok rto_s=…` |
+| Reprise après sinistre complète (KMS, base, instant précis, réplique, TLS) | Trimestriel (et en CI) | `scripts/dr-drill.sh` (RUNBOOK § 54) | Rapport `dr-report.md`, ligne `dr_drill_ok rto_total_s=…` |
+| Intégrité du journal d'audit | Chaque nuit (service `backup`) ; à la demande | `npm run audit:verify` (RUNBOOK § 53) | Lignes `audit_chain_ok seq=… head=…` dans Loki |
 | Chaîne d'alerte | Trimestriel (et en CI) | `scripts/alert-drill.sh` : panne simulée → e-mail | Lignes `drill_ok alert=… delay_s=…` |
 | Tests des alertes | À chaque modification (CI) | `scripts/monitoring-test.sh` | Sortie de promtool |
 | Exercice sur table | Semestriel | Un scénario de § 4 joué avec les rôles de § 1, chronométré, sans toucher la production | Journal d'incident (§ 6) marqué « exercice », dans le registre des preuves |
 
 Objectifs : **RTO** (temps de reprise) 4 heures, **RPO** (perte maximale de
-données) 24 heures — une sauvegarde par jour, copie hors site immuable.
+données) 5 minutes — journaux archivés chiffrés copiés hors site toutes les
+5 minutes, sauvegarde complète chaque nuit, copie hors site immuable.

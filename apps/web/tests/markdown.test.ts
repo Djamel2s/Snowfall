@@ -65,7 +65,7 @@ describe('Markdown : rendu', () => {
     assert.deepEqual(parseMarkdown('```ts\nconst a = 1\n```'), [{ type: 'code', lang: 'ts', text: 'const a = 1' }])
     assert.deepEqual(parseMarkdown('Voici :\n```py\nprint(1)'), [
       { type: 'paragraph', children: [{ type: 'text', text: 'Voici :' }] },
-      { type: 'code', lang: 'py', text: 'print(1)' },
+      { type: 'code', lang: 'py', text: 'print(1)', open: true },
     ])
   })
 

@@ -8,13 +8,15 @@ export type Responder =
   | { kind: 'default' }
 
 /** Choix fait dans le sélecteur (ou mémorisé pour la prochaine conversation). */
-export type ResponderChoice = { kind: 'agent'; agentId: string } | { kind: 'model'; selection: ModelSelection }
+export type ResponderChoice = { kind: 'agent'; agentId: string } | { kind: 'model'; selection: ModelSelection } | { kind: 'auto' }
 
 export type ResponderOption =
+  | { key: 'auto'; kind: 'auto' }
   | { key: string; kind: 'agent'; agent: Agent }
   | { key: string; kind: 'model'; provider: ProviderId; model: string; label: string }
 
-const LAST_CHOICE_KEY = 'snowfall:last-responder'
+const AUTO_KEY = 'snowfall:auto-conversations'
+const AUTO_MAX = 200
 
 export function modelLabel(providers: ProviderCatalog[], selection: ModelSelection) {
   const provider = providers.find((item) => item.id === selection.provider)
@@ -70,9 +72,9 @@ export function responderOptions(agents: Agent[], providers: ProviderCatalog[], 
   const needle = normalize(query.trim())
   const matches = (...values: string[]) => !needle || values.some((value) => normalize(value).includes(needle))
 
-  const options: ResponderOption[] = agents
-    .filter((agent) => matches(agent.name))
-    .map((agent) => ({ key: `agent:${agent.id}`, kind: 'agent', agent }))
+  // Choix automatique (« ? ») en tête, dès qu'il y a de quoi choisir.
+  const options: ResponderOption[] = matches('auto', 'automatique', '?') ? [{ key: 'auto', kind: 'auto' }] : []
+  for (const agent of agents) if (matches(agent.name)) options.push({ key: `agent:${agent.id}`, kind: 'agent', agent })
 
   for (const provider of usableProviders(providers)) {
     for (const model of provider.models) {
@@ -83,33 +85,34 @@ export function responderOptions(agents: Agent[], providers: ProviderCatalog[], 
   return options
 }
 
-export function isCurrent(option: ResponderOption, current: Responder) {
+export function isCurrent(option: ResponderOption, current: Responder, auto = false) {
+  if (option.kind === 'auto') return auto
+  if (auto) return false
   if (option.kind === 'agent') return current.kind === 'agent' && current.agent.id === option.agent.id
   return current.kind === 'model' && current.provider === option.provider && current.model === option.model
 }
 
 export function choiceOf(option: ResponderOption): ResponderChoice {
+  if (option.kind === 'auto') return { kind: 'auto' }
   return option.kind === 'agent'
     ? { kind: 'agent', agentId: option.agent.id }
     : { kind: 'model', selection: { provider: option.provider, model: option.model } }
 }
 
-export function readLastChoice(): ResponderChoice | null {
+/** Conversations en choix automatique (préférence d'affichage, gardée dans ce navigateur). */
+export function readAutoConversations(): Set<string> {
   try {
-    const saved = JSON.parse(localStorage.getItem(LAST_CHOICE_KEY) ?? 'null') as ResponderChoice | null
-    if (saved?.kind === 'agent' && typeof saved.agentId === 'string') return saved
-    if (saved?.kind === 'model' && typeof saved.selection?.provider === 'string' && typeof saved.selection.model === 'string') {
-      return saved
-    }
+    const saved = JSON.parse(localStorage.getItem(AUTO_KEY) ?? '[]') as unknown
+    return new Set(Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : [])
   } catch {
-    // Préférence illisible : on repart du modèle par défaut.
+    return new Set()
   }
-  return null
 }
 
-export function saveLastChoice(choice: ResponderChoice) {
+export function saveAutoConversations(ids: Set<string>) {
   try {
-    localStorage.setItem(LAST_CHOICE_KEY, JSON.stringify(choice))
+    // Les plus récentes seulement : la liste ne grossit pas sans fin.
+    localStorage.setItem(AUTO_KEY, JSON.stringify([...ids].slice(-AUTO_MAX)))
   } catch {
     // Non mémorisé : sans gravité.
   }

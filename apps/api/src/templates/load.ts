@@ -44,7 +44,7 @@ const evalCase = z
     note: text.optional(),
     question: text,
     history: z.array(z.object({ role: z.enum(["user", "assistant"]), content: text }).strict()).optional(),
-    tools: z.array(z.enum(["search_knowledge", "save_to_knowledge", "web_search", "save_memory", "code_interpreter"])).optional(),
+    tools: z.array(z.enum(["search_knowledge", "save_to_knowledge", "web_search", "save_memory", "code_interpreter", "code_mode"])).optional(),
     documents: z.array(evalDocument).optional(),
     attachments: z.array(evalDocument).optional(),
     memories: z.array(text).optional(),

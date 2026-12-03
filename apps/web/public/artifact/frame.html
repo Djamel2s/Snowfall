@@ -88,9 +88,13 @@
       // du modèle n'est qu'une DONNÉE (bloc JSON) qu'il nettoie avant de l'afficher.
       var kit = window.SNOWFALL_KIT;
       if (!kit) return fail("Kit de maquettes indisponible.");
-      var encoded = JSON.stringify(source).replace(/</g, "\\u003c");
+      // Bibliothèque de l'organisation (nom → HTML) : une donnée de plus, nettoyée par le kit.
+      var components = data.components && typeof data.components === "object" ? data.components : null;
+      var encoded = JSON.stringify(components ? { source: source, components: components } : source).replace(/</g, "\\u003c");
       // « <\/ » : une balise fermante écrite telle quelle terminerait CE script.
-      write("<!doctype html><html lang=\"fr\"><head>" + BASE + "<style>" + kit.css + "<\/style></head><body>" +
+      // Miniature (carte du chat) : le kit dessine l'appareil seul, sans barre d'outils.
+      var thumb = data.mode === "thumb" ? " data-sf-mode=\"thumb\"" : "";
+      write("<!doctype html><html lang=\"fr\"" + thumb + "><head>" + BASE + "<style>" + kit.css + "<\/style></head><body>" +
         "<script type=\"application/json\" id=\"sf-source\">" + encoded + "<\/script><script>" + kit.js.replace(/<\/script/gi, "<\\/script") + "<\/script></body></html>");
     }
   }

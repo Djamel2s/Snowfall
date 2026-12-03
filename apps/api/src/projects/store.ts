@@ -6,6 +6,8 @@ import { withTenant, type TenantContext } from "../db/tenant.js";
 export type Project = {
   id: string;
   name: string;
+  /** Photo choisie comme icône (data URL) ; null : dossier par défaut. */
+  icon: string | null;
   conversationCount: number;
   createdAt: string;
   updatedAt: string;
@@ -15,6 +17,7 @@ export interface ProjectStore {
   list(tenant: TenantContext): Promise<Project[]>;
   create(tenant: TenantContext, name: string): Promise<Project>;
   rename(tenant: TenantContext, id: string, name: string): Promise<Project | null>;
+  setIcon(tenant: TenantContext, id: string, icon: string | null): Promise<Project | null>;
   delete(tenant: TenantContext, id: string): Promise<boolean>;
 }
 
@@ -22,9 +25,14 @@ export function projectNameAad(tenant: TenantContext, id: string) {
   return `project-name:${tenant.organizationId}:${tenant.userId}:${id}`;
 }
 
-type ProjectRow = { id: string; name: string; conversationCount: string; createdAt: string; updatedAt: string };
+/** AAD distinct du nom : une icône chiffrée ne peut pas être recollée comme nom (ni l'inverse). */
+export function projectIconAad(tenant: TenantContext, id: string) {
+  return `project-icon:${tenant.organizationId}:${tenant.userId}:${id}`;
+}
 
-const SELECT = `SELECT p.id, p.name, p.created_at AS "createdAt", p.updated_at AS "updatedAt",
+type ProjectRow = { id: string; name: string; icon: string | null; conversationCount: string; createdAt: string; updatedAt: string };
+
+const SELECT = `SELECT p.id, p.name, p.icon, p.created_at AS "createdAt", p.updated_at AS "updatedAt",
   (SELECT count(*) FROM conversations c
    WHERE c.project_id = p.id AND c.user_id = p.user_id AND c.organization_id = p.organization_id
   ) AS "conversationCount"
@@ -41,6 +49,7 @@ export class PostgresProjectStore implements ProjectStore {
     return {
       id: row.id,
       name: await this.keyring.decrypt(client, tenant.organizationId, row.name, projectNameAad(tenant, row.id)),
+      icon: row.icon ? await this.keyring.decrypt(client, tenant.organizationId, row.icon, projectIconAad(tenant, row.id)) : null,
       conversationCount: Number(row.conversationCount),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -89,6 +98,18 @@ export class PostgresProjectStore implements ProjectStore {
       const encrypted = await this.keyring.encrypt(client, tenant.organizationId, name, projectNameAad(tenant, id));
       const result = await client.query(
         `UPDATE projects SET name = $4, updated_at = now()
+         WHERE id = $1 AND user_id = $2 AND organization_id = $3`,
+        [id, tenant.userId, tenant.organizationId, encrypted],
+      );
+      return result.rowCount ? this.one(client, tenant, id) : null;
+    });
+  }
+
+  setIcon(tenant: TenantContext, id: string, icon: string | null) {
+    return withTenant(this.pool, tenant, async (client) => {
+      const encrypted = icon === null ? null : await this.keyring.encrypt(client, tenant.organizationId, icon, projectIconAad(tenant, id));
+      const result = await client.query(
+        `UPDATE projects SET icon = $4, updated_at = now()
          WHERE id = $1 AND user_id = $2 AND organization_id = $3`,
         [id, tenant.userId, tenant.organizationId, encrypted],
       );

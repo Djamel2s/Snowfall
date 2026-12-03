@@ -6,12 +6,13 @@ export type CatalogView = 'grid' | 'list'
 const key = (name: string) => `snowfall.catalog-view.${name}`
 
 /** Choix gardé dans ce navigateur (une préférence d'affichage, rien d'autre). */
-export function useCatalogView(name: string) {
+export function useCatalogView(name: string, fallback: CatalogView = 'grid') {
   const [view, setView] = useState<CatalogView>(() => {
     try {
-      return localStorage.getItem(key(name)) === 'list' ? 'list' : 'grid'
+      const saved = localStorage.getItem(key(name))
+      return saved === 'list' || saved === 'grid' ? saved : fallback
     } catch {
-      return 'grid'
+      return fallback
     }
   })
   const change = (next: CatalogView) => {

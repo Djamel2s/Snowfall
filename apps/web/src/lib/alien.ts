@@ -1,6 +1,15 @@
 import type { AlienAvatar } from './api'
 
-type Tone = { light: string; base: string; shade: string }
+/** iridescent : dégradé en diagonale (de haut-gauche à bas-droite) à la place du dégradé rond. */
+export type Tone = { light: string; base: string; shade: string; iridescent?: string[] }
+
+/** Le « ? » du choix automatique : verre irisé, rose-violet vers bleu ciel puis menthe. */
+export const ghostTone: Tone = {
+  light: '#f3e6ff',
+  base: '#9fc4ff',
+  shade: '#6f86e6',
+  iridescent: ['#ef9cf2', '#b59cff', '#8fd2ff', '#9af0d6'],
+}
 
 export const alienPalette: Record<AlienAvatar['color'], Tone> = {
   pink: { light: '#ffe3f1', base: '#f5a8d0', shade: '#d476a9' },

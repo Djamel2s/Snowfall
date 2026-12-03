@@ -1,4 +1,20 @@
-export const providerIds = ["mistral", "openai", "anthropic", "google", "local", "custom"] as const;
+/** Fournisseurs préréglés compatibles OpenAI (adresses dans presets.ts). */
+export const presetProviderIds = [
+  "groq",
+  "deepseek",
+  "xai",
+  "openrouter",
+  "together",
+  "fireworks",
+  "cerebras",
+  "deepinfra",
+  "huggingface",
+  "sambanova",
+  "moonshot",
+  "scaleway",
+] as const;
+
+export const providerIds = ["mistral", "openai", "anthropic", "google", ...presetProviderIds, "local", "custom"] as const;
 
 export type ProviderId = (typeof providerIds)[number];
 

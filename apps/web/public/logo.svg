@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-50 -50 100 100" width="512" height="512">
+  <!-- Logo Snowfall : flocon « givre glacé ». Bleu #0099FF (204°) : la teinte de référence de branding.ts.
+       Le reflet est UN dégradé posé sur la forme entière (masque) : pas de taches où les traits se croisent. -->
+  <defs>
+    <radialGradient id="sheen" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="46">
+      <stop offset=".2" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".45"/>
+    </radialGradient>
+    <g id="arm" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M0 0V-38" stroke-width="11"/>
+      <path d="M-12 -34L0 -23L12 -34" stroke-width="8"/>
+    </g>
+    <g id="flake">
+      <use href="#arm"/>
+      <use href="#arm" transform="rotate(60)"/>
+      <use href="#arm" transform="rotate(120)"/>
+      <use href="#arm" transform="rotate(180)"/>
+      <use href="#arm" transform="rotate(240)"/>
+      <use href="#arm" transform="rotate(300)"/>
+    </g>
+    <mask id="shape" maskUnits="userSpaceOnUse" x="-50" y="-50" width="100" height="100">
+      <use href="#flake" stroke="#fff"/>
+    </mask>
+  </defs>
+  <use href="#flake" stroke="#0099FF"/>
+  <rect x="-50" y="-50" width="100" height="100" fill="url(#sheen)" mask="url(#shape)"/>
+</svg>

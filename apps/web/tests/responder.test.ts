@@ -26,9 +26,13 @@ describe('Mention « @ » dans le message', () => {
 })
 
 describe('Liste des agents et modèles', () => {
-  it('agents d’abord, puis seulement les modèles autorisés et configurés', () => {
+  it('le choix automatique, puis les agents, puis seulement les modèles autorisés et configurés', () => {
     const options = responderOptions([agent('a1', 'Juriste RGPD')], providers, '')
-    assert.deepEqual(options.map((option) => option.key), ['agent:a1', 'model:mistral:mistral-small-latest'])
+    assert.deepEqual(options.map((option) => option.key), ['auto', 'agent:a1', 'model:mistral:mistral-small-latest'])
+    // Recherche : « auto » ou « ? » le retrouvent, une autre recherche le masque.
+    assert.deepEqual(responderOptions([], providers, 'auto').map((option) => option.key), ['auto'])
+    assert.deepEqual(responderOptions([], providers, '?').map((option) => option.key), ['auto'])
+    assert.ok(!responderOptions([agent('a1', 'Juriste')], providers, 'jur').some((option) => option.kind === 'auto'))
   })
 
   it('filtre sans tenir compte des accents ni de la casse', () => {

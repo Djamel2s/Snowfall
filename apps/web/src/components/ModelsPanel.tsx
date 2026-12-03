@@ -1,11 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowLeft, Check, ExternalLink, KeyRound, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, ExternalLink, KeyRound, Pencil, Trash2 } from 'lucide-react'
 import { api, type CustomProviderStatus, type KeyProvider, type ModelKeysView, type ModelKeyStatus, type OrganizationSettings } from '../lib/api'
 import { useI18n, type MessageKey } from '../lib/i18n'
 import { providerMeta } from '../lib/providers'
 import { ProviderLogo } from './AgentAvatar'
 import { useCatalogView } from '../lib/catalog-view'
-import { GridTile, ListEmpty, ListGrid, ListRow, ListRows, ListSection, PanelNew, PanelSearch, ViewToggle } from './ui/List'
+import { GridTile, ListEmpty, ListGrid, ListRow, ListRows, ListSection, PanelNew, PanelSearch, RowMenu, ViewToggle } from './ui/List'
+import { CreationStudio, Section, StudioName, StudioPhoto } from './ui/Studio'
+import EditIdentity from './ui/EditIdentity'
+import { EntityIcon } from './ui/EntityIcon'
 
 type Props = {
   isAdmin: boolean
@@ -16,7 +19,7 @@ type Props = {
   onError: (message: string) => void
 }
 
-type Open = { kind: 'provider'; id: KeyProvider } | { kind: 'custom'; id: string } | { kind: 'new' } | null
+type Open = { kind: 'provider'; id: KeyProvider } | { kind: 'custom'; id: string } | { kind: 'edit'; id: string } | { kind: 'new' } | null
 
 /** Où obtenir une clé, chez chaque fournisseur. */
 const keyPages: Record<KeyProvider, string> = {
@@ -24,6 +27,18 @@ const keyPages: Record<KeyProvider, string> = {
   openai: 'https://platform.openai.com/api-keys',
   anthropic: 'https://console.anthropic.com/settings/keys',
   google: 'https://aistudio.google.com/apikey',
+  groq: 'https://console.groq.com/keys',
+  deepseek: 'https://platform.deepseek.com/api_keys',
+  xai: 'https://console.x.ai',
+  openrouter: 'https://openrouter.ai/settings/keys',
+  together: 'https://api.together.ai/settings/api-keys',
+  fireworks: 'https://fireworks.ai/account/api-keys',
+  cerebras: 'https://cloud.cerebras.ai',
+  deepinfra: 'https://deepinfra.com/dash/api_keys',
+  huggingface: 'https://huggingface.co/settings/tokens',
+  sambanova: 'https://cloud.sambanova.ai/apis',
+  moonshot: 'https://platform.moonshot.ai/console/api-keys',
+  scaleway: 'https://console.scaleway.com/iam/api-keys',
 }
 
 type Translate = (key: MessageKey, params?: Record<string, string | number>) => string
@@ -37,10 +52,12 @@ function sourceLabel(item: ModelKeyStatus, t: Translate) {
 }
 
 /** Une entrée de la liste : fournisseur intégré ou personnalisé, même présentation. */
-type Entry = { key: string; name: string; logo: 'custom' | KeyProvider; ready: boolean; chip: { label: string; tone: string }; subtitle?: string | undefined; open: Open }
+type Entry = { key: string; name: string; logo: 'custom' | 'local' | KeyProvider; image?: string | null | undefined; ready: boolean; chip: { label: string; tone: string }; subtitle?: string | undefined; open: Open }
 
-function entries(view: ModelKeysView, t: Translate): Entry[] {
-  const builtIn = view.providers.map((item): Entry => ({
+function entries(view: ModelKeysView, t: Translate, isAdmin: boolean): Entry[] {
+  // Un membre ne voit que ce que l'organisation autorise (sinon une longue liste
+  // « Désactivé » qu'il ne peut pas changer) ; un administrateur voit tout, pour ouvrir.
+  const builtIn = view.providers.filter((item) => isAdmin || item.allowed).map((item): Entry => ({
     key: item.id,
     name: providerMeta[item.id].label,
     logo: item.id,
@@ -53,13 +70,19 @@ function entries(view: ModelKeysView, t: Translate): Entry[] {
   const custom = view.custom.map((item): Entry => ({
     key: item.id,
     name: item.name,
-    logo: 'custom',
+    logo: item.kind === 'local' ? 'local' : 'custom',
+    image: item.icon,
     ready: item.allowed && item.models > 0,
     chip: !item.allowed ? { label: t('models.chip.off'), tone: 'muted' } : item.models > 0 ? { label: t('models.chip.ready'), tone: 'ok' } : { label: t('models.chip.down'), tone: 'warn' },
     subtitle: item.allowed && item.models > 0 ? t('models.custom.count', { count: item.models }) : undefined,
     open: { kind: 'custom', id: item.id },
   }))
   return [...builtIn, ...custom]
+}
+
+/** Logo d'une entrée : la photo choisie pour un fournisseur ajouté, sinon le logo du fournisseur. */
+function EntryLogo({ item, size }: { item: Entry; size: number }) {
+  return <EntityIcon image={item.image} size={size} fallback={<ProviderLogo provider={item.logo} size={size} />} />
 }
 
 /**
@@ -74,6 +97,7 @@ export default function ModelsPanel({ isAdmin, openProvider, onChanged, onError 
   const [open, setOpen] = useState<Open>(openProvider ? { kind: 'provider', id: openProvider } : null)
   const [query, setQuery] = useState('')
   const [view, setView] = useCatalogView('models')
+  const [mineView, setMineView] = useCatalogView('my-models')
 
   useEffect(() => {
     let cancelled = false
@@ -91,29 +115,35 @@ export default function ModelsPanel({ isAdmin, openProvider, onChanged, onError 
     onChanged?.()
   }
 
-  if (open?.kind === 'new' && isAdmin) {
-    return (
-      <div className="settings-panel connectors-panel models-panel">
-        <NewProvider
-          onBack={() => setOpen(null)}
-          onError={onError}
-          onAdded={(next) => {
-            // Le fournisseur ajouté : celui qui n'existait pas encore.
-            const added = next.custom.find((item) => !data?.custom.some((known) => known.id === item.id))
-            update(next)
-            setOpen(added ? { kind: 'custom', id: added.id } : null)
-          }}
-        />
-      </div>
-    )
-  }
-
   const provider = open?.kind === 'provider' ? data?.providers.find((item) => item.id === open.id) : undefined
   if (provider) {
     return (
       <div className="settings-panel connectors-panel models-panel">
         <ProviderDetail key={provider.id} item={provider} isAdmin={isAdmin} onBack={() => setOpen(null)} onChanged={update} onError={onError} />
       </div>
+    )
+  }
+
+  // « ⋯ » → Modifier (administrateur) : photo et nom, dans le formulaire de création.
+  const edited = open?.kind === 'edit' ? data?.custom.find((item) => item.id === open.id) : undefined
+  if (edited) {
+    return (
+      <EditIdentity
+        key={edited.id}
+        title={t('models.edit')}
+        name={edited.name}
+        image={edited.icon ?? null}
+        fallback={<ProviderLogo provider={edited.kind === 'local' ? 'local' : 'custom'} size={64} />}
+        nameLabel={t('models.custom.name')}
+        onClose={() => setOpen(null)}
+        onSave={async (changes) => {
+          let next: ModelKeysView | null = null
+          if (changes.name !== undefined) next = await api.renameModelProvider(edited.id, changes.name)
+          if (changes.icon !== undefined) next = await api.setModelProviderIcon(edited.id, changes.icon)
+          if (next) update(next)
+          setOpen(null)
+        }}
+      />
     )
   }
 
@@ -127,6 +157,8 @@ export default function ModelsPanel({ isAdmin, openProvider, onChanged, onError 
           isAdmin={isAdmin}
           onBack={() => setOpen(null)}
           onError={onError}
+          onChanged={update}
+          onEdit={() => setOpen({ kind: 'edit', id: custom.id })}
           onRemoved={(next) => {
             update(next)
             setOpen(null)
@@ -136,112 +168,199 @@ export default function ModelsPanel({ isAdmin, openProvider, onChanged, onError 
     )
   }
 
+  if (open?.kind === 'new' && isAdmin) {
+    return (
+      <NewProvider
+        onClose={() => setOpen(null)}
+        onAdded={async (next, icon) => {
+          // Le fournisseur ajouté : celui qui n'existait pas encore.
+          const added = next.custom.find((item) => !data?.custom.some((known) => known.id === item.id))
+          // Ajouté : une photo refusée ne l'annule pas (un nouvel essai ferait un doublon).
+          if (added && icon) {
+            try {
+              next = await api.setModelProviderIcon(added.id, icon)
+            } catch (cause) {
+              onError(cause instanceof Error ? cause.message : String(cause))
+            }
+          }
+          update(next)
+          setOpen(added ? { kind: 'custom', id: added.id } : null)
+        }}
+      />
+    )
+  }
+
   const needle = query.trim().toLocaleLowerCase()
-  const shown = data ? entries(data, t).filter((item) => !needle || item.name.toLocaleLowerCase().includes(needle)) : []
+  const shown = data ? entries(data, t, isAdmin).filter((item) => !needle || item.name.toLocaleLowerCase().includes(needle)) : []
+  // Mes fournisseurs : ceux qui servent déjà (clé posée) et ceux ajoutés par l'organisation.
+  const mine = shown.filter((item) => item.open?.kind === 'custom' || item.ready)
+  // Catalogue : tous les fournisseurs intégrés ; une pastille marque ceux déjà prêts.
+  const catalog = shown.filter((item) => item.open?.kind === 'provider')
+
+  const fail = (cause: unknown) => onError(cause instanceof Error ? cause.message : String(cause))
+  // « ⋯ » d'un fournisseur : ouvrir ; un fournisseur ajouté (administrateur) : modifier (photo, nom) et retirer.
+  const entryMenu = (item: Entry) => {
+    const custom = item.open?.kind === 'custom' && isAdmin ? item.open.id : null
+    return (
+      <RowMenu
+        label={t('menu.more', { name: item.name })}
+        items={[
+          { label: t('menu.open'), icon: <ArrowRight size={14} />, onSelect: () => setOpen(item.open) },
+          custom !== null && { label: t('common.edit'), icon: <Pencil size={14} />, onSelect: () => setOpen({ kind: 'edit', id: custom }) },
+          custom !== null && { label: t('models.remove'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void api.removeModelProvider(custom).then(update).catch(fail) },
+        ]}
+      />
+    )
+  }
+
+  const grid = (items: Entry[], label: string, size: number) => (
+    <ListGrid label={label}>
+      {items.map((item) => (
+        <GridTile
+          key={item.key}
+          icon={<EntryLogo item={item} size={size} />}
+          title={item.name}
+          label={t('models.open', { name: item.name })}
+          tooltip={item.chip.label}
+          onClick={() => setOpen(item.open)}
+          badge={
+            item.ready ? (
+              <span className="grid-tile-added" aria-label={t('models.chip.ready')} title={t('models.chip.ready')} />
+            ) : item.open?.kind === 'custom' ? (
+              <span className={`grid-tile-added ${item.chip.tone}`} role="img" aria-label={item.chip.label} title={item.chip.label} />
+            ) : undefined
+          }
+          actions={entryMenu(item)}
+        />
+      ))}
+    </ListGrid>
+  )
+  const rows = (items: Entry[]) => (
+    <ListRows>
+      {items.map((item) => (
+        <ListRow
+          key={item.key}
+          icon={<EntryLogo item={item} size={20} />}
+          title={item.name}
+          subtitle={item.subtitle}
+          label={t('models.open', { name: item.name })}
+          onClick={() => setOpen(item.open)}
+          trailing={<span className={`list-row-chip ${item.chip.tone}`}>{item.chip.label}</span>}
+          actions={entryMenu(item)}
+        />
+      ))}
+    </ListRows>
+  )
 
   return (
     <div className="list-panel connectors-panel models-panel">
       {isAdmin && <PanelNew label={t('models.new')} onClick={() => setOpen({ kind: 'new' })} />}
       <PanelSearch value={query} onChange={setQuery} placeholder={t('models.search')} />
-      <ListSection label={t('models.providers')} actions={<ViewToggle view={view} onChange={setView} />}>
-        {data === null ? (
-          <ListEmpty>{t('common.loading')}</ListEmpty>
-        ) : !shown.length ? (
-          <ListEmpty>{t('models.noMatch')}</ListEmpty>
-        ) : view === 'grid' ? (
-          <ListGrid label={t('models.providers')}>
-            {shown.map((item) => (
-              <GridTile
-                key={item.key}
-                icon={<ProviderLogo provider={item.logo} size={28} />}
-                title={item.name}
-                label={t('models.open', { name: item.name })}
-                tooltip={item.chip.label}
-                onClick={() => setOpen(item.open)}
-                badge={item.ready ? <span className="grid-tile-added" aria-label={t('models.chip.ready')} title={t('models.chip.ready')} /> : undefined}
-              />
-            ))}
-          </ListGrid>
-        ) : (
-          <ListRows>
-            {shown.map((item) => (
-              <ListRow
-                key={item.key}
-                icon={<ProviderLogo provider={item.logo} size={20} />}
-                title={item.name}
-                subtitle={item.subtitle}
-                label={t('models.open', { name: item.name })}
-                onClick={() => setOpen(item.open)}
-                trailing={<span className={`list-row-chip ${item.chip.tone}`}>{item.chip.label}</span>}
-              />
-            ))}
-          </ListRows>
-        )}
-      </ListSection>
+      {data === null ? (
+        <ListEmpty>{t('common.loading')}</ListEmpty>
+      ) : (
+        <>
+          {/* Comme les agents et les connecteurs : la photo et le nom en grand. */}
+          <ListSection label={t('models.myProviders')} actions={mine.length > 0 && <ViewToggle view={mineView} onChange={setMineView} />}>
+            {mine.length ? (mineView === 'grid' ? grid(mine, t('models.myProviders'), 34) : rows(mine)) : <ListEmpty>{needle ? t('models.noMatch') : t('models.mineEmpty')}</ListEmpty>}
+          </ListSection>
+          <ListSection label={t('models.catalog')} actions={<ViewToggle view={view} onChange={setView} />}>
+            {catalog.length ? (view === 'grid' ? grid(catalog, t('models.catalog'), 28) : rows(catalog)) : <ListEmpty>{t('models.noMatch')}</ListEmpty>}
+          </ListSection>
+        </>
+      )}
       <p className="settings-hint">{t('models.hint')}</p>
     </div>
   )
 }
 
 /** Nouveau fournisseur : un serveur compatible OpenAI, vérifié avant d'être ajouté. */
-function NewProvider({ onBack, onAdded, onError }: { onBack: () => void; onAdded: (next: ModelKeysView) => void; onError: (message: string) => void }) {
+/** Serveurs locaux courants : adresse par défaut de chacun (compatible OpenAI). */
+const localPresets = [
+  { name: 'Ollama', baseUrl: 'http://localhost:11434/v1' },
+  { name: 'LM Studio', baseUrl: 'http://localhost:1234/v1' },
+  { name: 'vLLM', baseUrl: 'http://localhost:8000/v1' },
+  { name: 'llama.cpp', baseUrl: 'http://localhost:8080/v1' },
+  { name: 'LocalAI', baseUrl: 'http://localhost:8080/v1' },
+  { name: 'Jan', baseUrl: 'http://localhost:1337/v1' },
+]
+
+function NewProvider({ onClose, onAdded }: { onClose: () => void; onAdded: (next: ModelKeysView, icon: string | null) => Promise<void> }) {
   const { t } = useI18n()
   const [form, setForm] = useState({ name: '', baseUrl: '', apiKey: '' })
+  const [kind, setKind] = useState<'custom' | 'local'>('custom')
+  const [icon, setIcon] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
 
-  async function submit(event: FormEvent) {
-    event.preventDefault()
+  async function submit() {
     setBusy(true)
-    onError('')
+    setError('')
     try {
       const apiKey = form.apiKey.trim()
-      const next = await api.addModelProvider({ name: form.name.trim(), baseUrl: form.baseUrl.trim(), ...(apiKey ? { apiKey } : {}) })
-      // La clé ne reste jamais dans la page.
-      setForm({ name: '', baseUrl: '', apiKey: '' })
-      onAdded(next)
+      await onAdded(await api.addModelProvider({ name: form.name.trim(), kind, baseUrl: form.baseUrl.trim(), ...(apiKey ? { apiKey } : {}) }), icon)
     } catch (cause) {
-      onError(cause instanceof Error ? cause.message : String(cause))
-    } finally {
+      setError(cause instanceof Error ? cause.message : String(cause))
       setBusy(false)
     }
   }
 
+  const preset = localPresets.find((item) => item.name === form.name && item.baseUrl === form.baseUrl)?.name ?? ''
   return (
-    <section className="connector-detail" aria-label={t('models.custom.title')}>
-      <button type="button" className="connector-back" onClick={onBack}>
-        <ArrowLeft size={14} />
-        {t('models.back')}
-      </button>
-      <h3>{t('models.custom.title')}</h3>
-      <p className="settings-hint">{t('models.custom.how')}</p>
-      <form className="connector-form" aria-label={t('models.custom.title')} onSubmit={(event) => void submit(event)}>
-        <input required aria-label={t('models.custom.name')} placeholder={t('models.custom.name')} value={form.name} maxLength={60} onChange={(event) => setForm({ ...form, name: event.target.value })} />
-        <input required type="url" aria-label={t('models.custom.url')} placeholder={t('models.custom.url')} value={form.baseUrl} maxLength={500} onChange={(event) => setForm({ ...form, baseUrl: event.target.value })} />
-        <input type="password" autoComplete="off" spellCheck={false} aria-label={t('models.custom.key')} placeholder={t('models.custom.key')} value={form.apiKey} maxLength={512} onChange={(event) => setForm({ ...form, apiKey: event.target.value })} />
-        <button type="submit" className="settings-save connector-primary" disabled={busy || !form.name.trim() || !form.baseUrl.trim()}>
-          <Plus size={14} />
-          {t('models.custom.add')}
-        </button>
-      </form>
-    </section>
+    <CreationStudio title={t('models.new')} onClose={onClose} onSubmit={submit} submitLabel={t('models.custom.add')} disabled={!form.name.trim() || !form.baseUrl.trim()} busy={busy} error={error}>
+      <StudioPhoto image={icon} fallback={<ProviderLogo provider={kind} size={52} />} onChange={setIcon} onError={setError} />
+      <StudioName value={form.name} onChange={(name) => setForm({ ...form, name })} label={t('models.custom.name')} maxLength={60} />
+      <Section label={t('models.custom.kind')} hint={t(kind === 'local' ? 'models.local.how' : 'models.custom.how')}>
+        <div className="settings-segmented" role="radiogroup" aria-label={t('models.custom.kind')}>
+          {(['custom', 'local'] as const).map((value) => (
+            <button key={value} type="button" role="radio" aria-checked={kind === value} onClick={() => setKind(value)}>
+              {t(value === 'local' ? 'models.custom.local' : 'models.custom.online')}
+            </button>
+          ))}
+        </div>
+      </Section>
+      {kind === 'local' && (
+        <Section label={t('models.local.preset')}>
+          <select
+            className="creation-input"
+            aria-label={t('models.local.preset')}
+            value={preset}
+            onChange={(event) => {
+              const found = localPresets.find((item) => item.name === event.target.value)
+              if (found) setForm({ ...form, name: found.name, baseUrl: found.baseUrl })
+            }}
+          >
+            <option value="" disabled>
+              {t('modal.choosePreset')}
+            </option>
+            {localPresets.map((item) => (
+              <option key={item.name} value={item.name}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </Section>
+      )}
+      <Section label={t('models.custom.address')}>
+        <input className="creation-input" required type="url" aria-label={t('models.custom.address')} value={form.baseUrl} maxLength={500} placeholder={t(kind === 'local' ? 'models.local.url' : 'models.custom.url')} onChange={(event) => setForm({ ...form, baseUrl: event.target.value })} />
+      </Section>
+      <Section label={t('models.custom.key')}>
+        <input className="creation-input" type="password" autoComplete="off" spellCheck={false} aria-label={t('models.custom.key')} value={form.apiKey} maxLength={512} onChange={(event) => setForm({ ...form, apiKey: event.target.value })} />
+      </Section>
+    </CreationStudio>
   )
 }
 
 /** Fiche d'un fournisseur personnalisé : l'état ; pour un administrateur, l'adresse et le retrait. */
-function CustomDetail({ item, isAdmin, onBack, onRemoved, onError }: { item: CustomProviderStatus; isAdmin: boolean; onBack: () => void; onRemoved: (next: ModelKeysView) => void; onError: (message: string) => void }) {
+function CustomDetail({ item, isAdmin, onBack, onRemoved, onEdit, onError }: { item: CustomProviderStatus; isAdmin: boolean; onBack: () => void; onRemoved: (next: ModelKeysView) => void; onChanged: (next: ModelKeysView) => void; onEdit: () => void; onError: (message: string) => void }) {
   const { t } = useI18n()
-  const [busy, setBusy] = useState(false)
-  const [armed, setArmed] = useState(false)
 
-  async function remove() {
-    setBusy(true)
+  async function act(action: () => Promise<void>) {
     onError('')
     try {
-      onRemoved(await api.removeModelProvider(item.id))
+      await action()
     } catch (cause) {
       onError(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setBusy(false)
     }
   }
 
@@ -253,10 +372,17 @@ function CustomDetail({ item, isAdmin, onBack, onRemoved, onError }: { item: Cus
       </button>
 
       <header className="connector-detail-head">
-        <ProviderLogo provider="custom" size={44} />
+        <EntityIcon image={item.icon} size={44} fallback={<ProviderLogo provider={item.kind === 'local' ? 'local' : 'custom'} size={44} />} />
         <div>
           <h3>{item.name}</h3>
         </div>
+        {isAdmin && (
+          <RowMenu
+            className="head-menu"
+            label={t('menu.more', { name: item.name })}
+            items={[{ label: t('common.edit'), icon: <Pencil size={14} />, onSelect: onEdit }, { label: t('models.remove'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void act(async () => onRemoved(await api.removeModelProvider(item.id))) }]}
+          />
+        )}
       </header>
 
       {!item.allowed ? (
@@ -281,22 +407,6 @@ function CustomDetail({ item, isAdmin, onBack, onRemoved, onError }: { item: Cus
                 ••••{item.hint}
               </p>
             )}
-            <div className="connector-actions">
-              <button
-                type="button"
-                className={`settings-secondary connector-delete${armed ? ' armed' : ''}`}
-                disabled={busy}
-                onBlur={() => setArmed(false)}
-                onClick={() => {
-                  if (!armed) return setArmed(true)
-                  setArmed(false)
-                  void remove()
-                }}
-              >
-                <Trash2 size={13} />
-                {armed ? t('models.confirmRemove') : t('models.remove')}
-              </button>
-            </div>
           </div>
         </div>
       )}

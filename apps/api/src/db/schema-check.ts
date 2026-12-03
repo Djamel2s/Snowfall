@@ -18,11 +18,15 @@ export async function findSchemaDrift(pool: Pool): Promise<string[]> {
   );
   const drift = rows.filter((row) => !row.exists).map((row) => `table ${row.name}`);
 
-  // Colonnes ajoutées par une migration récente.
+  // Colonnes ajoutées par une migration récente. Catalogue pg_attribute, pas
+  // information_schema : ce dernier masque les colonnes sans droit, or le rôle
+  // applicatif n'a volontairement aucun droit sur certaines tables (audit_chain_head).
   const { rows: columns } = await pool.query<{ table: string; column: string }>(
-    `SELECT table_name AS "table", column_name AS "column"
-     FROM information_schema.columns
-     WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
+    `SELECT c.relname AS "table", a.attname AS "column"
+     FROM pg_attribute a
+     JOIN pg_class c ON c.oid = a.attrelid
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public' AND c.relname = ANY($1::text[]) AND a.attnum > 0 AND NOT a.attisdropped`,
     [names],
   );
   const present = new Set(columns.map((row) => `${row.table}.${row.column}`));

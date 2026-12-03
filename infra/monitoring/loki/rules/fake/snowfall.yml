@@ -15,6 +15,40 @@ groups:
         annotations:
           summary: "Une sauvegarde a échoué (voir les journaux du service backup)."
 
+      - alert: ArchivageJournauxEchoue
+        # archive_command (infra/postgres/archive-wal.sh) en échec : PostgreSQL garde les
+        # journaux et réessaie, mais la restauration à un instant précis n'est plus couverte.
+        expr: sum(count_over_time({service=~".*db.*"} |= "archive command failed" [15m])) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "L'archivage des journaux de la base échoue : restauration à un instant précis compromise."
+
+      - alert: EnvoiJournauxEchoue
+        expr: sum(count_over_time({service=~".*backup.*"} |= "wal_ship_failed" [30m])) > 2
+        labels: { severity: warning }
+        annotations:
+          summary: "Les journaux archivés ne partent plus hors site (perte possible au-delà de 5 minutes)."
+
+      - alert: RepliqueDeconnectee
+        # La réplique écrit « could not connect to the primary server » ou perd le flux.
+        expr: sum(count_over_time({service=~".*db-replica.*"} |~ "could not connect to the primary server|terminating walreceiver" [10m])) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "La réplique ne reçoit plus les journaux du principal (bascule impossible sans perte)."
+
+      - alert: ChaineAuditRompue
+        # Vérification nocturne (service backup) : un événement d'audit modifié ou supprimé.
+        expr: sum(count_over_time({service=~".*backup.*"} |= "audit_chain_broken" [26h])) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "La chaîne d'intégrité du journal d'audit est rompue : un événement a été modifié ou supprimé (npm run audit:verify)."
+
+      - alert: InstantaneKmsEchoue
+        expr: sum(count_over_time({service=~".*backup.*"} |= "kms_snapshot_failed" [26h])) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "L'instantané du KMS a échoué : en cas de perte du KMS, les sauvegardes seraient illisibles."
+
       - alert: SortiesRefusees
         # Le proxy de sortie refuse à répétition : configuration ou exfiltration ?
         expr: sum(count_over_time({service=~".*egress.*"} |= "TCP_DENIED" [10m])) > 20

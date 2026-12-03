@@ -165,3 +165,10 @@
 
 /* Pastille « ajouté » d'une tuile : anneau couleur du fond clair. */
 :root[data-theme="light"] .grid-tile-added { box-shadow: 0 0 0 2px #ffffff; }
+
+/* « ? » du choix automatique : reste blanc sur fond clair (verre irisé),
+   au lieu d'être inversé en noir. Sélecteur renforcé : theme-accent.css est chargé après. */
+:root[data-theme="light"] .auto-ghost .auto-ghost-mark { fill: #f4f9ff; filter: drop-shadow(0 0 3px rgba(58, 111, 240, .45)); }
+
+/* Logos monochromes (noirs) : inversés sur fond sombre, gardés noirs sur fond clair. */
+:root[data-theme="light"] :is(.provider-logo-openai, .provider-logo-anthropic, .provider-logo-groq, .provider-logo-xai, .provider-logo-openrouter, .provider-logo-scaleway, .provider-logo-local, .provider-logo-custom) { filter: none; }

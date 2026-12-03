@@ -8,8 +8,11 @@ cluster_name  = "snowfall"
 api_addr      = "https://openbao:8200"
 cluster_addr  = "https://openbao:8201"
 
+# /openbao/file : dossier de l'image appartenant à l'utilisateur d'OpenBao (100:1000),
+# donc un volume neuf en hérite (/openbao/data n'existe pas dans l'image : un volume
+# neuf y appartenait à root et OpenBao ne démarrait pas, trouvé par scripts/kms-drill.sh).
 storage "raft" {
-  path    = "/openbao/data"
+  path    = "/openbao/file"
   node_id = "openbao-1"
 }
 

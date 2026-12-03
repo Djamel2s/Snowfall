@@ -62,9 +62,9 @@ export function planContext(prior: StoredMessage[], stored: StoredSummary | null
  * replie tout sauf les derniers messages, en s'arrêtant sur une réponse de
  * l'assistant (un échange n'est jamais coupé en deux).
  */
-export function compactionCandidate(messages: StoredMessage[], stored: StoredSummary | null) {
+export function compactionCandidate(messages: StoredMessage[], stored: StoredSummary | null, trigger = COMPACT_TRIGGER_TOKENS) {
   const { rest, summary } = afterSummary(messages, stored);
-  if (rest.reduce((total, message) => total + messageTokens(message), 0) < COMPACT_TRIGGER_TOKENS) return null;
+  if (rest.reduce((total, message) => total + messageTokens(message), 0) < trigger) return null;
   const fold = rest.slice(0, Math.max(0, rest.length - KEEP_RECENT_MESSAGES));
   while (fold.length && fold.at(-1)!.role !== "assistant") fold.pop();
   if (fold.length < 2) return null;
@@ -74,6 +74,32 @@ export function compactionCandidate(messages: StoredMessage[], stored: StoredSum
     previous: summary?.summary,
     uptoMessageId: upto.id,
     coveredMessages: messages.findIndex((message) => message.id === upto.id) + 1,
+  };
+}
+
+/**
+ * Occupation du contexte d'une conversation (le petit cercle de l'interface) :
+ * l'historique non résumé, comparé au budget donné tel quel au modèle. Au-delà,
+ * les plus anciens messages ne sont plus vus (sauf par le résumé).
+ */
+export function contextUsage(messages: StoredMessage[], stored: StoredSummary | null) {
+  const { rest, summary } = afterSummary(messages, stored);
+  const plan = planContext(messages, stored);
+  return {
+    /** Jetons de l'historique non résumé (estimation). */
+    tokens: rest.reduce((total, message) => total + messageTokens(message), 0),
+    /** Jetons des messages réellement donnés au modèle à la prochaine question. */
+    history: plan.history.reduce((total, message) => total + messageTokens(message), 0),
+    budget: HISTORY_TOKEN_BUDGET,
+    /** Jetons du résumé (s'ajoute à l'historique). */
+    summaryTokens: summary ? estimateTokens(summary.summary) : 0,
+    /** Messages couverts par le résumé, et messages au total. */
+    summarized: summary?.coveredMessages ?? 0,
+    messages: messages.length,
+    /** Messages ni résumés ni donnés au modèle (au-delà du budget). */
+    forgotten: plan.dropped,
+    /** Compacter maintenant replierait au moins un échange. */
+    compactable: compactionCandidate(messages, stored, 0) !== null,
   };
 }
 

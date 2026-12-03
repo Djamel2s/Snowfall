@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { fakeAgent, mockApi } from './mock-api'
+import { fakeAgent, menuAction, mockApi } from './mock-api'
 
 // Parcours : améliorer un agent. Un 👎 partagé (avec accord) devient un cas
 // proposé ; l'auteur le valide, ajoute un cas, lance l'amélioration mesurée et
@@ -13,7 +13,7 @@ async function openStudio(page: import('@playwright/test').Page) {
   const menu = page.getByRole('button', { name: 'Ouvrir le menu' })
   if (await menu.isVisible().catch(() => false)) await menu.click()
   await page.getByRole('button', { name: 'Agents', exact: true }).first().click()
-  await page.getByRole('button', { name: 'Modifier Juriste' }).click()
+  await menuAction(page, 'Juriste', 'Modifier')
 }
 
 test('👎 sur la réponse d’un agent : partage seulement si coché', async ({ page }, info) => {

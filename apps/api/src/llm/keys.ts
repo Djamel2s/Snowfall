@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import type { OrganizationKeyring } from "../crypto/keyring.js";
 import { withTenant, type TenantContext } from "../db/tenant.js";
-import type { ProviderId } from "./types.js";
+import { presetProviderIds, type ProviderId } from "./types.js";
 
 // Clés d'API des fournisseurs de modèles saisies dans l'interface :
 // - clé de l'organisation (un administrateur) : remplace celle de la plateforme ;
@@ -10,7 +10,8 @@ import type { ProviderId } from "./types.js";
 // Toujours chiffrées, jamais renvoyées au navigateur : seuls les 4 derniers caractères.
 // Pas de serveur « local » : son adresse est fixée par la configuration, jamais par un utilisateur.
 
-export const keyProviders = ["mistral", "openai", "anthropic", "google"] as const satisfies readonly ProviderId[];
+// Les préréglés (Groq, DeepSeek…) aussi : adresse fixée par le code (presets.ts), seule la clé est saisie.
+export const keyProviders = ["mistral", "openai", "anthropic", "google", ...presetProviderIds] as const satisfies readonly ProviderId[];
 export type KeyProvider = (typeof keyProviders)[number];
 export type KeyScope = "organization" | "personal";
 

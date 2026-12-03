@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ChatTurn } from "../graph/chat-graph.js";
 import type { Passage } from "../knowledge/service.js";
-import type { WebResult, WebSearchEngine } from "../web/searxng.js";
+import { SearchUnavailableError, type WebResult, type WebResults, type WebSearchEngine } from "../web/searxng.js";
 import type { CitationRegistry } from "./knowledge-tool.js";
 import { defineTool } from "./tools.js";
 import { datamark, stripTags } from "../security/neutralize.js";
@@ -107,10 +107,21 @@ export function queryTerms(query: string) {
 export function relevantResults(results: WebResult[], query: string) {
   const terms = queryTerms(query);
   if (!terms.length) return results;
+  // Requête qui n'est qu'un nom (« Djamel Nafisse ») : chaque partie doit figurer. Sinon une
+  // page sur le prénom seul passait et devenait la « source » (constaté le 24 novembre).
+  const names = properNames(query);
+  const whole = names.length >= 2 && names.length === terms.length;
   return results.filter((result) => {
     const haystack = fold(`${result.title} ${result.snippet} ${result.url}`);
-    return terms.some((term) => haystack.includes(term));
+    return whole ? names.every((name) => haystack.includes(name)) : terms.some((term) => haystack.includes(term));
   });
+}
+
+/** Mots de la requête écrits comme des noms propres (Majuscule puis minuscule), hors mots vides. */
+function properNames(query: string) {
+  const words = query.split(/[^\p{L}\p{N}'-]+/u).filter((word) => /^\p{Lu}\p{Ll}/u.test(word));
+  const names = words.map((word) => fold(word).replace(/[^a-z0-9]+/g, "")).filter((word) => word.length >= 3 && !STOPWORDS.has(word));
+  return [...new Set(names.map((word) => word.slice(0, 6)))];
 }
 
 export function webTools(deps: { engine: WebSearchEngine; readPage: PageReader; citations: CitationRegistry; session: WebSession }) {
@@ -133,7 +144,31 @@ export function webTools(deps: { engine: WebSearchEngine; readPage: PageReader; 
     async execute({ query, language }, { signal }) {
       if (session.searches >= MAX_SEARCHES) return { content: "Limite de recherches atteinte pour cette réponse : réponds avec ce que tu as.", summary: query };
       session.searches++;
-      const results: WebResult[] = relevantResults(await engine.search(query, { language, signal }), query);
+      let found: WebResults;
+      try {
+        found = await engine.search(query, { language, signal, keep: (result) => relevantResults([result], query).length > 0 });
+      } catch (error) {
+        if (!(error instanceof SearchUnavailableError)) throw error;
+        // Les moteurs n'ont pas répondu : surtout pas « rien n'existe ».
+        return {
+          content:
+            "Recherche web momentanément indisponible : les moteurs n'ont pas répondu. " +
+            "Ne conclus PAS que l'information n'existe pas : dis à l'utilisateur que la recherche n'a pas pu se faire et propose de réessayer.",
+          summary: query,
+          isError: true,
+        };
+      }
+      const results = relevantResults(found, query);
+      const partial = Boolean(found.unresponsive?.length);
+      if (results.length === 0 && partial) {
+        return {
+          content:
+            "Recherche web incomplète : des moteurs n'ont pas répondu et rien de pertinent n'est revenu. " +
+            "Ne conclus PAS que l'information n'existe pas : dis que la recherche n'a pas pu se faire entièrement et propose de réessayer.",
+          summary: query,
+          isError: true,
+        };
+      }
       if (results.length === 0) return { content: "Aucun résultat pour cette recherche.", summary: query, data: [], empty: true };
       const numbered = citations.add(results.map(asPassage));
       for (const result of results) session.allowed.add(result.url);
@@ -141,7 +176,12 @@ export function webTools(deps: { engine: WebSearchEngine; readPage: PageReader; 
         (result, index) =>
           `<web_result id="${numbered[index]!.n}" title="${attribute(result.title)}" url="${attribute(result.url)}">\n${neutralize(result.snippet)}\n</web_result>`,
       );
-      return { content: `<web_results>\n${blocks.join("\n")}\n</web_results>`, summary: query, data: numbered };
+      // Peu de résultats ET des moteurs muets : le modèle ne doit pas en tirer « rien d'autre n'existe ».
+      const note = partial
+        ? "Résultats partiels : certains moteurs n'ont pas répondu. Si ces résultats ne répondent pas à la question, " +
+          "ne conclus PAS que l'information n'existe pas : dis que la recherche était incomplète et propose de réessayer. "
+        : "";
+      return { content: `${note}<web_results>\n${blocks.join("\n")}\n</web_results>`, summary: query, data: numbered };
     },
   });
 

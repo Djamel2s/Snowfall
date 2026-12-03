@@ -1,4 +1,4 @@
-import type { ProviderId } from "../llm/types.js";
+import { providerIds, type ProviderId } from "../llm/types.js";
 import type { ToolMeter } from "./settings.js";
 
 // Coûts en euros : calculés à partir des jetons comptés PAR MODÈLE et des appels
@@ -23,7 +23,7 @@ export const emptyPrices: Prices = { models: {}, tools: {} };
 export const MAX_TOKEN_PRICE = 10_000;
 export const MAX_TOOL_PRICE = 1_000;
 export const MAX_PRICED_MODELS = 200;
-export const PRICE_KEY = /^(mistral|openai|anthropic|google|local):([\w.:/@-]{1,120}|\*)$/;
+export const PRICE_KEY = new RegExp(String.raw`^(${providerIds.filter((id) => id !== "custom").join("|")}):([\w.:/@-]{1,120}|\*)$`);
 
 export type ModelUsage = { provider: ProviderId | "echo"; model: string; inputTokens: number; outputTokens: number };
 
@@ -91,3 +91,17 @@ export function pricesOf(value: unknown): Prices {
 
 /** Euros → centimes (budgets enregistrés en entiers). */
 export const toCents = (euros: number) => Math.round(euros * 100);
+
+/** Appels d'outils d'une réponse et leur coût au tarif du moment (outil sans tarif : 0 €, comme la dépense du mois). */
+export type ToolCost = { calls: Partial<Record<ToolMeter, number>>; euros: number };
+
+export function toolCost(calls: Partial<Record<ToolMeter, number>> | undefined, prices: Prices): ToolCost | undefined {
+  const kept = Object.fromEntries(Object.entries(calls ?? {}).filter(([, count]) => Number.isInteger(count) && count > 0)) as Partial<Record<ToolMeter, number>>;
+  if (!Object.keys(kept).length) return undefined;
+  // Même calcul que spendOf : la réponse et le mois ne peuvent pas diverger.
+  const euros = spendOf([], kept, prices).tools;
+  return { calls: kept, euros: Math.round(euros * 1e6) / 1e6 };
+}
+
+/** Coût d'une réponse pour l'organisation : jetons (sauf clé personnelle) et outils. */
+export const responseEuros = (usage: { euros?: number; tools?: ToolCost }) => (usage.euros ?? 0) + (usage.tools?.euros ?? 0);

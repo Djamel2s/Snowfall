@@ -76,7 +76,10 @@ describe("Interpréteur de code", () => {
     assert.deepEqual((await Promise.all(ids.map((id) => files.content(tenant, conversation, id)))).map((file) => file?.name), ["bilan.pptx"]);
   });
 
-  it("fidélité : chiffres inventés dans un document signalés au modèle (fichier livré quand même) ; données fournies non signalées", async () => {
+  it("fidélité : chiffres inventés dans un document signalés au modèle (fichier livré quand même) ; données fournies non signalées", async (t) => {
+    // Le jour et le mois courants comptent comme connus : date fixe (15 janvier), sinon le test
+    // échouait les 4, 12 et 24 du mois, en avril et en décembre (constaté le 24 novembre).
+    t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-01-15T10:00:00Z") });
     const { readFileSync } = await import("node:fs");
     const report = readFileSync(new URL("../files/fixtures/rapport-invente.docx", import.meta.url));
     const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";

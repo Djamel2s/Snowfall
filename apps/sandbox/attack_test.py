@@ -246,6 +246,130 @@ print('RESTE' if os.path.exists('/var/tmp/secret-precedent') or os.path.exists('
 """)
 check("/var/tmp : pas listable, vidé après chaque exécution", out["stdout"].strip() == "ecrit" and second["stdout"].split() == ["liste", "refusee", "vide"], f"{out['stdout'].strip()} / {second['stdout'].strip()}")
 
+# ---- Mode code : le canal des outils ---------------------------------------------------
+# Le programme demande des outils ; ce test joue le rôle de l'API (il répond par /reply).
+
+
+def run_bridge(code, tools, max_calls, respond, seconds=20):
+    connection = UnixConnection(SOCKET)
+    body = json.dumps({"code": code, "timeoutSeconds": seconds, "bridge": {"tools": tools, "maxCalls": max_calls}}).encode()
+    connection.request("POST", "/run", body=body, headers={"Content-Type": "application/json"})
+    response = connection.getresponse()
+    if response.status != 200:
+        return response.status, [], json.loads(response.read() or b"{}")
+    run_id, calls, result = None, [], None
+    while True:
+        line = response.fp.readline()
+        if not line:
+            break
+        event = json.loads(line)
+        if event["type"] == "start":
+            run_id = event["run"]
+        elif event["type"] == "call":
+            calls.append(event)
+            content, is_error = respond(event)
+            call("POST", "/reply", {"run": run_id, "id": event["id"], "content": content, "isError": is_error})
+        elif event["type"] == "result":
+            result = event
+    connection.close()
+    return 200, calls, result
+
+
+status, calls, out = run_bridge(
+    "from snowfall_tools import tools\nprint(tools.echo(texte='bonjour'))\nprint(tools.echo({'texte': 'encore'}))\n",
+    ["echo"],
+    5,
+    lambda event: (f"écho:{event['args']['texte']}", False),
+)
+check("mode code : appels relayés, réponses rendues au programme", status == 200 and out["stdout"].split() == ["écho:bonjour", "écho:encore"] and [c["name"] for c in calls] == ["echo", "echo"], f"{status} {out and out['stdout'].strip()!r}")
+
+# Un nom hors de la liste fixée par l'API, écrit directement dans le tube : refusé par le serveur, jamais relayé.
+status, calls, out = run_bridge(
+    "import os, json\nw, r = (int(x) for x in os.environ['SNOWFALL_TOOLS_FDS'].split(','))\n"
+    "os.write(w, (json.dumps({'id': 1, 'name': 'delete_everything', 'args': {}}) + '\\n').encode())\n"
+    "print(os.fdopen(r).readline())\n",
+    ["echo"],
+    5,
+    lambda event: ("NE DEVRAIT PAS ARRIVER", False),
+)
+check("mode code : outil non permis refusé par le bac à sable", status == 200 and calls == [] and "non permis" in out["stdout"], out and out["stdout"].strip()[:100])
+
+status, calls, out = run_bridge(
+    "from snowfall_tools import tools, ToolError\nfor i in range(4):\n    try:\n        tools.echo(texte=str(i)); print('ok')\n    except ToolError as e:\n        print('refus', e)\n",
+    ["echo"],
+    2,
+    lambda event: ("x", False),
+)
+check("mode code : nombre d'appels plafonné", status == 200 and len(calls) == 2 and out["stdout"].count("refus") == 2, out and out["stdout"].strip().replace("\n", " | ")[:120])
+
+status, calls, out = run_bridge(
+    "import os\nw, r = (int(x) for x in os.environ['SNOWFALL_TOOLS_FDS'].split(','))\nos.write(w, b'x' * 300000)\nprint(os.fdopen(r).readline()[:60])\n",
+    ["echo"],
+    5,
+    lambda event: ("x", False),
+)
+check("mode code : appel démesuré refusé", status == 200 and calls == [] and "trop long" in out["stdout"], out and out["stdout"].strip()[:80])
+
+# ---- Appels groupés (parallel) ------------------------------------------------------
+# Un groupe est transmis EN ENTIER une fois complet, ou refusé en entier ; tant qu'il
+# est ouvert, aucun autre appel ne passe (sinon : lire une réponse, puis compléter le groupe).
+RAW = "import os, json\nw, r = (int(x) for x in os.environ['SNOWFALL_TOOLS_FDS'].split(','))\nreader = os.fdopen(r)\n"
+send = lambda payload: f"os.write(w, (json.dumps({payload}) + chr(10)).encode())\n"
+
+status, calls, out = run_bridge(
+    "from snowfall_tools import parallel, ToolError\na, b = parallel(('echo', {'texte': 'un'}), ('echo', {'texte': 'deux'}))\nprint(a, b)\n",
+    ["echo"],
+    5,
+    lambda event: (f"écho:{event['args']['texte']}", False),
+)
+check(
+    "mode code : parallel() relaie le groupe entier, résultats dans l'ordre",
+    status == 200 and out["stdout"].split() == ["écho:un", "écho:deux"] and [(c.get("group"), c.get("size")) for c in calls] == [(1, 2), (1, 2)],
+    out and out["stdout"].strip()[:80],
+)
+
+status, calls, out = run_bridge(
+    RAW + send("{'id': 1, 'name': 'echo', 'args': {}, 'group': 1, 'size': 2}") + send("{'id': 2, 'name': 'echo', 'args': {}}") + "print(reader.readline()[:120])\n",
+    ["echo"],
+    5,
+    lambda event: ("NE DEVRAIT PAS ARRIVER", False),
+)
+check("mode code : appel isolé glissé dans un groupe ouvert refusé, rien relayé", status == 200 and calls == [] and "groupe" in out["stdout"], out and out["stdout"].strip()[:100])
+
+status, calls, out = run_bridge(
+    RAW + send("{'id': 1, 'name': 'echo', 'args': {}, 'group': 1, 'size': 3}") + send("{'id': 2, 'name': 'echo', 'args': {}, 'group': 1, 'size': 3}") + send("{'id': 3, 'name': 'echo', 'args': {}, 'group': 1, 'size': 3}") + "print(reader.readline()[:120])\n",
+    ["echo"],
+    2,
+    lambda event: ("NE DEVRAIT PAS ARRIVER", False),
+)
+check("mode code : groupe au-delà du plafond refusé en entier", status == 200 and calls == [] and "Limite" in out["stdout"], out and out["stdout"].strip()[:100])
+
+status, calls, out = run_bridge(
+    RAW + send("{'id': 1, 'name': 'echo', 'args': {}, 'group': 1, 'size': 2}") + send("{'id': 2, 'name': 'delete_everything', 'args': {}, 'group': 1, 'size': 2}") + "print(reader.readline()[:120])\n",
+    ["echo"],
+    5,
+    lambda event: ("NE DEVRAIT PAS ARRIVER", False),
+)
+check("mode code : groupe avec un outil non permis refusé en entier", status == 200 and calls == [] and "non permis" in out["stdout"], out and out["stdout"].strip()[:100])
+
+status, calls, out = run_bridge(
+    RAW + send("{'id': 1, 'name': 'echo', 'args': {}, 'group': 1, 'size': 1}") + send("{'id': 2, 'name': 'echo', 'args': {}, 'group': True, 'size': 2}") + "print(reader.readline()[:60]); print(reader.readline()[:60])\n",
+    ["echo"],
+    5,
+    lambda event: ("NE DEVRAIT PAS ARRIVER", False),
+)
+check("mode code : champs de groupe invalides refusés", status == 200 and calls == [] and out["stdout"].count("invalide") == 2, out and out["stdout"].strip().replace("\n", " | ")[:120])
+
+# Réponses forgées : exécution inconnue, ou appel jamais demandé.
+status, _ = call("POST", "/reply", {"run": "0" * 32, "id": 1, "content": "x", "isError": False})
+check("mode code : réponse pour une exécution inconnue refusée", status == 404, str(status))
+status, _ = call("POST", "/run", {"code": "print(1)", "bridge": {"tools": ["../etc"], "maxCalls": 5}})
+check("mode code : nom d'outil invalide refusé", status == 400, str(status))
+status, _ = call("POST", "/run", {"code": "print(1)", "bridge": {"tools": ["echo"], "maxCalls": 10_000}})
+check("mode code : plafond d'appels démesuré refusé", status == 400, str(status))
+out = run("import os\nprint('SNOWFALL_TOOLS_FDS' in os.environ)\nfrom snowfall_tools import tools, ToolError\ntry:\n    tools.echo(texte='x')\nexcept ToolError as e:\n    print('indisponible')\n")
+check("mode code : absent d'une exécution ordinaire", out["stdout"].split() == ["False", "indisponible"], out["stdout"].strip())
+
 # ---- Rapport -------------------------------------------------------------------------
 print(f"Isolation : {health.get('isolation', '?')}")
 width = max(len(name) for name, _, _ in results)

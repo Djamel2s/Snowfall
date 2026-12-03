@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
+import { dayLabel, fullLabel, startsNewDay, timeLabel } from './lib/message-time'
+import { compactTokens, responseCost, smallEuros } from './lib/money'
+import { USAGE_EVENT } from './hooks/useUsage'
+import { ContextRing } from './components/ContextRing'
 import { getSession, logout as endSession } from './auth/session'
 import {
   api,
@@ -18,8 +22,9 @@ import {
   type ProviderCatalog,
   type Project,
   type SearchHit,
+  type Workflow,
 } from './lib/api'
-import { setLocale, useI18n } from './lib/i18n'
+import { setLocale, useI18n, type MessageKey } from './lib/i18n'
 import { toAttachmentImage } from './lib/image'
 import './App.css'
 import './agents.css'
@@ -29,7 +34,8 @@ import './theme-light.css'
 import './theme-light-fixes.css'
 // Couleur de l'interface choisie par l'organisation : générée (scripts/generate-accent-theme.mjs), active sous data-accent.
 import './theme-accent.css'
-import { ArrowUp, BookOpen, Check, Copy, GitFork, Hourglass, Menu, Paperclip, Pencil, RefreshCw, SlidersHorizontal, Square, StepForward, X } from 'lucide-react'
+import { ProjectIcon } from './components/ui/EntityIcon'
+import { ArrowUp, BookOpen, MessageSquare, Check, Copy, GitFork, Hourglass, Menu, Paperclip, Pencil, RefreshCw, SlidersHorizontal, Square, SquareDashedMousePointer, StepForward, X } from 'lucide-react'
 import Sidebar, { type SidebarPanel } from './components/Sidebar'
 import { accentOf } from './lib/alien'
 import ConversationPanel from './components/ConversationPanel'
@@ -56,24 +62,33 @@ import { askedVariables, automaticValues, fillPrompt, slashQuery } from './lib/p
 import MessageFeedback from './components/MessageFeedback'
 import { DictationButton, ReadAloudButton } from './components/Voice'
 import AgentGraph from './components/AgentGraph'
+import WorkflowCanvas from './components/workflows/WorkflowCanvas'
+import WorkflowMap from './components/workflows/WorkflowMap'
+import { WorkflowStudioProvider, useWorkflowStudioState } from './components/workflows/studio'
+import type { TaskDraft } from './components/TasksPanel'
+import MyUsage from './components/MyUsage'
 import ArtifactPanel from './components/ArtifactPanel'
-import { ArtifactContext, artifactsIn, wantsCode } from './lib/artifacts'
+import type { PrototypeTarget } from './components/ArtifactPanel'
+import { EDIT_LANG, resolveEdits, splitTarget } from './lib/prototype-edit'
+import { replaceElement } from './lib/prototype-dom'
+import { ArtifactContext, PrototypeEdits, artifactTitle, artifactsIn, wantsCode } from './lib/artifacts'
 import { LinkTrust, trustedHosts } from './lib/link-trust'
 import { useArtifactPanel } from './hooks/useArtifactPanel'
 import { useRun } from './hooks/useRun'
+import { usePinToBottom } from './hooks/usePinToBottom'
 import { useGeneratedFiles } from './hooks/useGeneratedFiles'
 import { usePinnedConversations } from './hooks/usePinnedConversations'
 import { migrateLegacyProjects } from './lib/legacy-projects'
 import ResponderPicker, { type PickerControl } from './components/ResponderPicker'
+import type { NewProject } from './components/modals/NewProjectModal'
 import { useBranding } from './lib/branding'
 import {
   authorOf,
   mentionAt,
   modelLabel,
-  readLastChoice,
+  readAutoConversations,
   resolveResponder,
-  saveLastChoice,
-  usableProviders,
+  saveAutoConversations,
   type ResponderChoice,
 } from './lib/responder'
 
@@ -175,7 +190,7 @@ const toConversation = (item: {
 })
 
 function App() {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const brand = useBranding()
   // Retour d'une connexion OAuth à un outil externe (lu une fois, au chargement).
   const [mcpCallback] = useState(readMcpCallback)
@@ -193,8 +208,25 @@ function App() {
   // Carte des agents (graphe animé), ouverte depuis la section Agents.
   const [graphOpen, setGraphOpen] = useState(false)
   const [graphServers, setGraphServers] = useState<McpServer[]>([])
+  // Ma consommation (page ouverte depuis le graphique de « Consommation ») : remplace la conversation, comme la carte.
+  const [usageOpen, setUsageOpen] = useState(false)
+  // Workflows : la liste (barre latérale) ; « Automatiser » ouvre Tâches, ce workflow choisi.
+  const [workflows, setWorkflows] = useState<Workflow[]>([])
+  const [taskDraftRequest, setTaskDraftRequest] = useState<TaskDraft | null>(null)
+  // Fermer le studio des workflows depuis les fonctions écrites plus haut que lui :
+  // une référence stable, tenue à jour après chaque rendu.
+  const closeStudioRef = useRef<() => void>(() => undefined)
+  const closeWorkflowStudio = () => closeStudioRef.current()
+  function openUsage() {
+    setUsageOpen(true)
+    setGraphOpen(false)
+    closeWorkflowStudio()
+    setSidebarOpen(false)
+  }
   function openGraph() {
     setGraphOpen(true)
+    setUsageOpen(false)
+    closeWorkflowStudio()
     setSidebarOpen(false)
     api.listMcpServers().then(setGraphServers).catch(() => setGraphServers([]))
   }
@@ -206,6 +238,8 @@ function App() {
   )
   const [creating, setCreating] = useState(false)
   const [input, setInput] = useState('')
+  // Élément de maquette choisi dans l'aperçu (« Modifier dans le chat ») : joint au prochain message.
+  const [target, setTarget] = useState<PrototypeTarget | null>(null)
   const { artifact, openArtifact: showArtifact, closeArtifact } = useArtifactPanel()
   // Document cité ouvert à côté de la conversation : un seul panneau à la fois.
   const [openedDocument, setOpenedDocument] = useState<{ source: MessageSource; opening: number } | null>(null)
@@ -253,6 +287,12 @@ function App() {
     onStart: () => setError(''),
   })
   const { sending, streamingText, agentSteps, paused, regenerating, reasoning, reasoningByMessage } = run
+  // Réponse terminée : la jauge de consommation (barre latérale) se relit.
+  const wasSending = useRef(false)
+  useEffect(() => {
+    if (wasSending.current && !sending) window.dispatchEvent(new Event(USAGE_EVENT))
+    wasSending.current = sending
+  }, [sending])
   // Réponse en cours de continuation : son début, affiché avant la suite.
   const [continuing, setContinuing] = useState<string | null>(null)
   // Comparaison : la réponse d'avant (à gauche) et celle du modèle comparé (à droite).
@@ -279,6 +319,10 @@ function App() {
     defaultModel: null,
   })
   const [pickerOpen, setPickerOpen] = useState(false)
+  // Choix automatique (« ? ») : conversations concernées (ref : lue juste après une création), et tirage en cours.
+  const [autoIds, setAutoIds] = useState<Set<string>>(() => readAutoConversations())
+  const autoRef = useRef(autoIds)
+  const [spin, setSpin] = useState<{ conversationId: string; target: string | null; onLocked: () => void } | null>(null)
   // Mention « @… » en cours dans le message : position du « @ » et texte tapé.
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null)
   // Bibliothèque de prompts : « / » en début de saisie, puis variables à renseigner.
@@ -292,7 +336,6 @@ function App() {
 
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
-  const bottomRef = useRef<HTMLDivElement>(null)
 
   const messagesLoading = activeId !== null && loadedId !== activeId
   const activeConversation = conversations.find((conversation) => conversation.id === activeId)
@@ -318,6 +361,9 @@ function App() {
   const projectKnowledge = activeConversation?.projectId ? (knowledgeCounts[`projects:${activeConversation.projectId}`] ?? 0) : 0
 
   const conversationIsEmpty = !activeConversation || activeConversation.messages.length === 0
+  // Ouverture d'une conversation (ou retour sur la discussion) : tout en bas, tout de suite.
+  const [scrollArea, setScrollArea] = useState<HTMLDivElement | null>(null)
+  usePinToBottom(scrollArea, historyLoading || messagesLoading || conversationIsEmpty ? null : (activeId ?? null))
   // Pièces jointes en attente de la conversation affichée uniquement.
   const activeFiles = pendingFiles.filter((file) => file.conversationId === activeId)
   const shownResults = search.trim().length >= 2 ? searchResults : []
@@ -356,8 +402,9 @@ function App() {
   useEffect(() => {
     // Pendant le streaming, défilement instantané : un défilement animé à
     // chaque fragment saccaderait.
-    bottomRef.current?.scrollIntoView({ behavior: streamingText ? 'auto' : 'smooth', block: 'end' })
-  }, [activeConversation?.messages, sending, streamingText])
+    // Vrai bas de la zone (marge du bas comprise, qui passe au-dessus du bonhomme du composer).
+    scrollArea?.scrollTo({ top: scrollArea.scrollHeight, behavior: streamingText ? 'auto' : 'smooth' })
+  }, [activeConversation?.messages, sending, streamingText, scrollArea])
 
   // Retour du fournisseur OAuth : code et state repartent au serveur en POST
   // (même site), puis l'adresse est nettoyée (le code ne reste ni dans
@@ -408,6 +455,7 @@ function App() {
 
     void load()
     api.listAgents().then((items) => !cancelled && setAgents(items)).catch(() => undefined)
+    api.listWorkflows().then((items) => !cancelled && setWorkflows(items)).catch(() => undefined)
     api.listPrompts().then((items) => !cancelled && setPrompts(items)).catch(() => undefined)
     api.modelCatalog().then((items) => !cancelled && setCatalog(items)).catch(() => undefined)
     api
@@ -457,6 +505,7 @@ function App() {
   // Bases de connaissances de la conversation affichée (agent et projet).
   const activeAgentId = activeAgent?.id ?? null
   const activeProject = activeConversation?.projectId ?? null
+  const currentProject = activeProject ? (projects.find((project) => project.id === activeProject) ?? null) : null
   useEffect(() => {
     let cancelled = false
     const owners: [KnowledgeOwnerKind, string][] = []
@@ -542,6 +591,9 @@ function App() {
   async function newChat(agent?: Agent, options: { keepInput?: boolean; temporary?: boolean } = {}): Promise<Conversation | null> {
     const temporary = options.temporary ?? temporaryMode
     if (creating) return null
+    // Une nouvelle conversation remplace « Ma consommation ».
+    setUsageOpen(false)
+    closeWorkflowStudio()
     // Déjà sur une conversation vide, au même endroit : on la reprend au lieu d'en ouvrir une autre.
     const current = conversationsRef.current.conversations.find((item) => item.id === conversationsRef.current.activeId)
     if (!agent && current?.draft && current.messages.length === 0 && Boolean(current.temporary) === temporary && current.projectId === (temporary ? null : activeProjectId)) {
@@ -557,29 +609,15 @@ function App() {
     setSidebarOpen(false)
     setCreating(true)
 
-    // Sans agent demandé : on reprend le dernier choix (agent ou modèle) s'il est toujours proposé.
-    const last = agent ? null : readLastChoice()
-    const remembered =
-      last?.kind === 'agent' && agents.some((item) => item.id === last.agentId)
-        ? { agentId: last.agentId }
-        : last?.kind === 'model' &&
-            usableProviders(catalog.providers).some(
-              (provider) => provider.id === last.selection.provider && provider.models.some((model) => model.id === last.selection.model),
-            )
-          ? { model: last.selection }
-          : {}
     // Une conversation temporaire n'est rangée dans aucun projet.
     const base = temporary ? { temporary: true } : activeProjectId ? { projectId: activeProjectId } : {}
 
     try {
-      const created = await api
-        .createConversation({ ...base, ...(agent ? { agentId: agent.id } : remembered) })
-        // Choix mémorisé refusé entre-temps (modèle retiré, fournisseur interdit) : modèle par défaut.
-        .catch((cause: unknown) => {
-          if (agent || Object.keys(remembered).length === 0) throw cause
-          return api.createConversation(base)
-        })
+      const created = await api.createConversation({ ...base, ...(agent ? { agentId: agent.id } : {}) })
       const conversation = { ...toConversation(created), draft: true }
+      // Par défaut, le « ? » : le bon agent ou modèle est choisi à chaque message.
+      // Lancée depuis un agent précis, c'est lui qui répond.
+      if (!agent) markAuto(conversation.id, true)
       freshIds.current.add(conversation.id)
       setConversations((current) => [conversation, ...current.filter((item) => item.id !== conversation.id)])
       setLoadedId(conversation.id)
@@ -594,17 +632,69 @@ function App() {
     }
   }
 
+  function markAuto(id: string, on: boolean) {
+    if (autoRef.current.has(id) === on) return
+    const next = new Set(autoRef.current)
+    if (on) next.add(id)
+    else next.delete(id)
+    autoRef.current = next
+    setAutoIds(next)
+    saveAutoConversations(next)
+  }
+
+  /** Clé du répondeur (même forme que les options du sélecteur). */
+  const responderKeyOf = (choice: { agentId: string | null; model: ModelSelection | null }) =>
+    choice.agentId ? `agent:${choice.agentId}` : choice.model ? `model:${choice.model.provider}:${choice.model.model}` : ''
+
+  /**
+   * Choix automatique : le serveur propose qui répond, les agents et modèles
+   * défilent pendant ce temps, se posent sur le choix, puis on l'enregistre
+   * (mêmes contrôles qu'un choix manuel). Échec : on garde l'actuel.
+   */
+  async function autoPick(conversation: Conversation, content: string) {
+    let release = () => {}
+    const locked = new Promise<void>((resolve) => (release = resolve))
+    setSpin({ conversationId: conversation.id, target: null, onLocked: () => release() })
+    // Un tirage trop bref ne se voit pas : au moins ce temps de défilement.
+    const minimum = new Promise((resolve) => setTimeout(resolve, 900))
+    let next: { agentId: string | null; model: ModelSelection | null } | null = null
+    try {
+      const { choice } = await api.pickResponder(conversation.id, content)
+      if (choice) next = choice.kind === 'agent' ? { agentId: choice.agentId, model: null } : { agentId: null, model: choice.selection }
+    } catch {
+      // Pas de proposition : la réponse viendra du répondeur actuel.
+    }
+    await minimum
+    const previous = { agentId: conversation.agentId, model: conversation.model }
+    setSpin((current) => current && { ...current, target: responderKeyOf(next ?? previous) })
+    await locked
+    if (next && responderKeyOf(next) !== responderKeyOf(previous)) {
+      updateConversation(conversation.id, (current) => ({ ...current, ...next }))
+      try {
+        await api.updateConversation(conversation.id, next)
+      } catch {
+        updateConversation(conversation.id, (current) => ({ ...current, ...previous }))
+      }
+    }
+    setSpin(null)
+  }
+
   /** Change d'agent ou de modèle, avant comme après le premier message (la réponse suivante l'utilise). */
   async function selectResponder(choice: ResponderChoice) {
     const conversation = activeConversation
     if (!conversation || !canWrite) return
+    if (choice.kind === 'auto') {
+      markAuto(conversation.id, true)
+      requestAnimationFrame(() => inputRef.current?.focus())
+      return
+    }
+    markAuto(conversation.id, false)
 
     const next =
       choice.kind === 'agent'
         ? { agentId: choice.agentId, model: null }
         : { agentId: null, model: choice.selection }
     const previous = { agentId: conversation.agentId, model: conversation.model }
-    saveLastChoice(choice)
     updateConversation(conversation.id, (current) => ({ ...current, ...next }))
     requestAnimationFrame(() => inputRef.current?.focus())
 
@@ -642,19 +732,34 @@ function App() {
     }
   }
 
-  async function createProject(name: string) {
+  /** Nouveau projet : créé, puis sa photo et ses bases de connaissances. Une erreur reste dans la fenêtre. */
+  async function createProject(input: NewProject) {
+    let project = await api.createProject(input.name)
+    setProjects((current) => [project, ...current])
+    setActiveProjectId(project.id)
+    // Créé : la suite ne bloque plus la fenêtre (un nouvel essai ferait un doublon).
     try {
-      const project = await api.createProject(name)
-      setProjects((current) => [project, ...current])
-      setActiveProjectId(project.id)
+      if (input.icon) project = await api.setProjectIcon(project.id, input.icon)
+      if (input.baseIds.length) await api.setAttachedBases('projects', project.id, input.baseIds)
     } catch (cause) {
       fail(cause, 'error.send')
     }
+    const done = project
+    setProjects((current) => current.map((item) => (item.id === done.id ? done : item)))
   }
 
   async function renameProject(id: string, name: string) {
     try {
       const project = await api.renameProject(id, name)
+      setProjects((current) => current.map((item) => (item.id === id ? project : item)))
+    } catch (cause) {
+      fail(cause, 'error.send')
+    }
+  }
+
+  async function setProjectIcon(id: string, icon: string | null) {
+    try {
+      const project = await api.setProjectIcon(id, icon)
       setProjects((current) => current.map((item) => (item.id === id ? project : item)))
     } catch (cause) {
       fail(cause, 'error.send')
@@ -743,9 +848,8 @@ function App() {
     setStudioAgent(agent)
   }
 
-  const visibleConversations = activeProjectId
-    ? listedConversations.filter((conversation) => conversation.projectId === activeProjectId)
-    : listedConversations
+  // Isolées : un projet ouvert montre ses conversations ; « Conversations » seulement celles hors projet.
+  const visibleConversations = listedConversations.filter((conversation) => (conversation.projectId ?? null) === activeProjectId)
 
   // ---- Pièces jointes -----------------------------------------------------
 
@@ -823,15 +927,24 @@ function App() {
     // Un seul artifact dans la réponse (et toujours sur cette conversation) : ouvert d'office.
     const answer = answerId ? conversationsRef.current.conversations.find((item) => item.id === conversationId)?.messages.find((item) => item.id === answerId) : undefined
     const found = answer ? artifactsIn(answer.content) : []
+    // Modification d'un élément : la maquette complète obtenue s'ouvre, comme une nouvelle.
+    const thread = conversationsRef.current.conversations.find((item) => item.id === conversationId)?.messages
+    if (answer && thread && answer.content.includes('```' + EDIT_LANG)) {
+      const edited = [...resolveEdits(thread, replaceElement)].filter(([block]) => answer.content.includes(block)).at(-1)?.[1]
+      if (edited) found.push({ kind: 'prototype', source: edited, title: artifactTitle('prototype', edited) })
+    }
     if (found.length === 1 && conversationsRef.current.activeId === conversationId) openArtifact(found[0]!)
   }
 
   async function sendMessage() {
     const message = input.trim()
+    // Élément de maquette ciblé : ajouté à la fin du message (affiché comme une pastille).
+    const content = target && message ? `${message}${String.fromCharCode(10).repeat(2)}${target.block}` : message
+    const sentTarget = message ? target : null
     const ready = activeFiles.filter((file) => file.status === 'ready' && file.attachment)
     const uploading = activeFiles.some((file) => file.status === 'uploading')
 
-    if ((!message && ready.length === 0) || uploading || sending || messagesLoading || !canWrite) return
+    if ((!message && ready.length === 0) || uploading || sending || spin || messagesLoading || !canWrite) return
     // Aucune conversation ouverte (écran d'accueil) : elle est créée au premier envoi.
     const conversation = activeConversation ?? (await newChat(undefined, { keepInput: true }))
     if (!conversation) return
@@ -841,12 +954,13 @@ function App() {
     const optimistic: Message = {
       id: crypto.randomUUID(),
       role: 'user',
-      content: message,
+      content,
       createdAt: new Date().toISOString(),
       attachments,
     }
 
     setInput('')
+    if (sentTarget) setTarget(null)
     setPendingFiles((current) => current.filter((file) => file.conversationId !== conversationId))
     updateConversation(conversationId, (current) => {
       // Premier envoi : elle entre dans l'historique.
@@ -859,13 +973,15 @@ function App() {
         updatedAt: Date.now(),
       }
     })
+    // Choix automatique : tirage AVANT l'envoi (la réponse vient de celui choisi).
+    if (autoRef.current.has(conversationId) && content) await autoPick(conversation, content)
 
     await run.stream(
       conversationId,
       async (signal, onToken) => {
         const result = await api.sendMessage(
           conversationId,
-          { content: message, attachmentIds: attachments.map((file) => file.id) },
+          { content, attachmentIds: attachments.map((file) => file.id) },
           { signal, onToken, ...run.handlers },
         )
         if (isPaused(result)) return 'paused'
@@ -881,6 +997,7 @@ function App() {
           messages: current.messages.filter((item) => item.id !== optimistic.id),
         }))
         setInput(message)
+        if (sentTarget) setTarget(sentTarget)
         setPendingFiles((current) => [...current, ...ready])
       },
     )
@@ -1131,6 +1248,8 @@ function App() {
   const assistantName = activeAgent?.name ?? (responder.kind === 'model' ? responder.label : 'Snowfall')
   const lastAssistantId = messages.at(-1)?.role === 'assistant' ? messages.at(-1)?.id : undefined
   const shownMessages = regenerating ? messages.slice(0, -1) : messages
+  // Maquettes modifiées élément par élément : la maquette complète de chaque réponse « prototype-edit ».
+  const prototypeEdits = useMemo(() => resolveEdits(shownMessages, replaceElement), [shownMessages])
   const uploading = activeFiles.some((file) => file.status === 'uploading')
   const canSend =
     (input.trim().length > 0 || activeFiles.some((file) => file.status === 'ready')) &&
@@ -1140,7 +1259,29 @@ function App() {
     !messagesLoading &&
     canWrite
 
+  // Studio des workflows : le formulaire dans la barre latérale, le schéma (ou la carte) en grand.
+  const workflowStudio = useWorkflowStudioState({
+    agents,
+    workflows,
+    setWorkflows,
+    onAutomate: (workflow) => {
+      // Un objet neuf à chaque demande : Tâches s'ouvre, ce workflow choisi.
+      setTaskDraftRequest({ workflow })
+      setSidebarPanel('tasks')
+      setSidebarOpen(true)
+    },
+    onOpenConversation: (id) => {
+      void reloadConversations().then(() => setActiveId(id))
+    },
+    onError: setError,
+    onSidebar: setSidebarOpen,
+  })
+  useEffect(() => {
+    closeStudioRef.current = workflowStudio.close
+  })
+
   return (
+    <WorkflowStudioProvider value={workflowStudio}>
     <ArtifactContext.Provider value={openArtifact}>
     <DocumentViewer.Provider value={openDocument}>
     <LinkTrust.Provider value={linkHosts}>
@@ -1165,6 +1306,8 @@ function App() {
         onNewChat={() => void newChat()}
         onSelectConversation={(id) => {
           setActiveId(id)
+          setUsageOpen(false)
+          workflowStudio.close()
           setSidebarOpen(false)
           setError('')
         }}
@@ -1178,8 +1321,14 @@ function App() {
         onSidebarOpenChange={setSidebarOpen}
         onSidebarCollapsedChange={setSidebarCollapsed}
         onSidebarPanelChange={(panel) => {
-          // Changer de panneau ferme la carte des agents (elle remplace la conversation).
+          // Changer de panneau ferme la carte des agents et ma consommation (elles remplacent la conversation).
+          // L'éditeur de workflow reste ouvert vers Workflows et Tâches (« Automatiser »).
           setGraphOpen(false)
+          setUsageOpen(false)
+          // Comme le studio d'agent : changer de section ferme le studio du workflow.
+          workflowStudio.close()
+          // « Conversations » quitte le projet : la liste et « Nouvelle conversation » redeviennent hors projet.
+          if (panel === 'chats' || panel === 'pinned') setActiveProjectId(null)
           setSidebarPanel(panel)
         }}
         onModelsChanged={refreshCatalog}
@@ -1189,8 +1338,9 @@ function App() {
           const first = conversations.find((item) => (id ? item.projectId === id : true))
           setActiveId(first?.id ?? null)
         }}
-        onCreateProject={(name) => void createProject(name)}
+        onCreateProject={createProject}
         onRenameProject={(id, name) => void renameProject(id, name)}
+        onProjectIcon={(id, icon) => void setProjectIcon(id, icon)}
         onDeleteProject={(id) => void deleteProject(id)}
         agents={agents}
         activeAgentId={activeAgent?.id ?? null}
@@ -1199,8 +1349,14 @@ function App() {
         onEditAgent={openAgentEditor}
         onDuplicateAgent={(agent) => void duplicateAgent(agent)}
         onOpenGraph={openGraph}
+        onOpenUsage={openUsage}
+        workflows={workflows}
+        providers={catalog.providers}
+        onWorkflowsChange={setWorkflows}
+        taskDraftRequest={taskDraftRequest}
         onError={setError}
         onOpenSchedule={(id) => {
+          workflowStudio.close()
           void reloadConversations().then(() => {
             setActiveId(id)
             setSidebarOpen(false)
@@ -1267,7 +1423,7 @@ function App() {
                 // Fichier venu d'une conversation sensible : celle-ci reste sur un modèle local.
                 if (sensitive) updateConversation(activeConversation.id, (current) => ({ ...current, sensitive: true }))
               }}
-              onClose={() => setSidebarPanel('chats')}
+              onClose={() => setSidebarPanel(activeProjectId ? 'projects' : 'chats')}
               onError={setError}
             />
           ) : undefined
@@ -1284,31 +1440,27 @@ function App() {
             >
               <Menu size={19} />
             </button>
-            {!sharedToken && canWrite && activeConversation && !conversationIsEmpty && (
-              <ResponderPicker
-                variant="chip"
-                current={responder}
-                agents={agents}
-                providers={catalog.providers}
-                open={pickerOpen}
-                mention={null}
-                onOpenChange={(open) => (open ? setPickerOpen(true) : closePicker())}
-                onPick={pickResponder}
-                onConnectProvider={openModelsPanel}
-              />
-            )}
-            {activeAgent && !sharedToken && (conversationIsEmpty || !canWrite) && (
-              <span className="topbar-agent">
-                <AgentAvatar avatar={activeAgent.avatar} size={24} mood={agentMood} />
-                {activeAgent.name}
-                <ProviderLogo provider={activeAgent.provider} size={12} />
-              </span>
-            )}
-            {responder.kind === 'model' && !sharedToken && (conversationIsEmpty || !canWrite) && (
-              <span className="topbar-agent topbar-model">
-                <ProviderLogo provider={responder.provider} size={14} />
-                {responder.label}
-              </span>
+            {/* Où l'on est, rien d'autre : qui répond se change dans la zone de saisie.
+                Dans un projet, son icône remplace celle des messages. */}
+            {!(currentProject && !sharedToken) && <MessageSquare size={16} className="topbar-icon" aria-hidden="true" />}
+            {!sharedToken && currentProject && (
+              <>
+                <button
+                  type="button"
+                  className="topbar-project"
+                  title={t('chat.openProject')}
+                  onClick={() => {
+                    setGraphOpen(false)
+                    setActiveProjectId(currentProject.id)
+                    setSidebarPanel('projects')
+                    setSidebarOpen(true)
+                  }}
+                >
+                  <ProjectIcon image={currentProject.icon} size={18} />
+                  <span>{currentProject.name}</span>
+                </button>
+                <span className="topbar-crumb" aria-hidden="true">/</span>
+              </>
             )}
             <span className="topbar-current">{sharedToken ? t('share.viewTitle') : (activeConversation?.title ?? t('chat.newConversation'))}</span>
           </div>
@@ -1363,6 +1515,7 @@ function App() {
         </header>
 
         {sharedToken && <SharedView token={sharedToken} onClose={closeShared} />}
+        {usageOpen && !graphOpen && !sharedToken && <MyUsage onClose={() => setUsageOpen(false)} onError={setError} />}
         {graphOpen && !sharedToken && (
           <AgentGraph
             agents={agents}
@@ -1379,8 +1532,10 @@ function App() {
             onError={setError}
           />
         )}
+        {workflowStudio.view === 'draft' && !graphOpen && !usageOpen && !sharedToken && <WorkflowCanvas canWrite={canWrite} />}
+        {workflowStudio.view === 'map' && !graphOpen && !usageOpen && !sharedToken && <WorkflowMap />}
         <div
-          hidden={Boolean(sharedToken) || graphOpen}
+          hidden={Boolean(sharedToken) || graphOpen || usageOpen || workflowStudio.view !== null}
           className={`chat-content ${conversationIsEmpty ? 'chat-content-empty' : ''} ${dragging ? 'chat-dragging' : ''}`}
           onDragOver={(event) => {
             if (!activeConversation || !canWrite || !event.dataTransfer.types.includes('Files')) return
@@ -1402,7 +1557,7 @@ function App() {
           />
           {dragging && <div className="drop-overlay">{t('chat.dropFiles')}</div>}
 
-          <div className="chat-scroll-area">
+          <div className="chat-scroll-area" ref={setScrollArea}>
             {historyLoading || messagesLoading ? (
               <div className="welcome">
                 <div className="typing-indicator" aria-label={t('common.loading')}>
@@ -1422,6 +1577,7 @@ function App() {
                 <p className="welcome-description">{activeConversation ? t('chat.startHint') : t('chat.createHint')}</p>
               </section>
             ) : (
+              <PrototypeEdits.Provider value={prototypeEdits}>
               <section className="messages" aria-live="polite">
                 {shownMessages.map((message, messageIndex) => {
                   // Auteur réel de cette réponse (l'agent ou le modèle a pu changer depuis).
@@ -1430,7 +1586,14 @@ function App() {
                   // Couleur de l'auteur réel de cette réponse (agent : son avatar ; modèle : bleu du logo).
                   const accent = message.role === 'assistant' ? { ['--accent' as string]: accentOf(whoAgent?.avatar) } : undefined
                   return (
-                  <article className={`message message-${message.role}`} key={message.id} style={accent}>
+                  <Fragment key={message.id}>
+                  {/* Un séparateur à chaque nouveau jour (Aujourd'hui, Hier, lundi 24 novembre). */}
+                  {startsNewDay(message.createdAt, shownMessages[messageIndex - 1]?.createdAt) && (
+                    <div className="message-day" role="separator" aria-label={dayLabel(message.createdAt, locale, { today: t('chat.today'), yesterday: t('chat.yesterday') })}>
+                      <span>{dayLabel(message.createdAt, locale, { today: t('chat.today'), yesterday: t('chat.yesterday') })}</span>
+                    </div>
+                  )}
+                  <article className={`message message-${message.role}`} style={accent}>
                     <div
                       className={`message-avatar ${message.role === 'assistant' && whoAgent ? `message-avatar-agent message-avatar-${whoAgent.avatar.kind}` : ''}`}
                     >
@@ -1439,8 +1602,8 @@ function App() {
                       ) : whoAgent ? (
                         <MessageAgentAvatar avatar={whoAgent.avatar} />
                       ) : who.kind === 'model' ? (
-                        <span className="message-badge">
-                          <ProviderLogo provider={who.provider} size={16} />
+                        <span className="message-model-logo">
+                          <ProviderLogo provider={who.provider} size={36} />
                         </span>
                       ) : (
                         <span className="message-badge">✳</span>
@@ -1493,7 +1656,7 @@ function App() {
                       ) : message.role === 'assistant' ? (
                         <>
                           {reasoningByMessage[message.id] && <Reasoning text={reasoningByMessage[message.id]!} />}
-                          {message.activity && (
+                          {message.activity && message.activity.steps.length > 0 && (
                             <Activity
                               steps={message.activity.steps}
                               startedAt={message.activity.startedAt}
@@ -1527,11 +1690,62 @@ function App() {
                           ) : null}
                         </>
                       ) : (
-                        message.content && <p>{message.content}</p>
+                        (() => {
+                          // Élément de maquette ciblé : une pastille, pas le HTML joint.
+                          const { text, target: aimed } = splitTarget(message.content)
+                          return (
+                            <>
+                              {text && <p>{text}</p>}
+                              {aimed && (
+                                <span className="message-target">
+                                  <SquareDashedMousePointer size={12} aria-hidden="true" />
+                                  {t('artifact.target', { label: aimed.html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 48) || aimed.path })}
+                                </span>
+                              )}
+                            </>
+                          )
+                        })()
                       )}
 
                       {editing?.id !== message.id && (
                         <div className="message-actions">
+                          {/* Heure d'envoi ou de réponse ; la date complète au survol. */}
+                          {timeLabel(message.createdAt, locale) && (
+                            <time className="message-time" dateTime={message.createdAt} title={fullLabel(message.createdAt, locale)}>
+                              {timeLabel(message.createdAt, locale)}
+                            </time>
+                          )}
+                          {/* Consommation de la réponse : jetons et coût au tarif du moment. */}
+                          {message.role === 'assistant' && message.activity?.usage && (
+                            <span
+                              className="message-cost"
+                              title={[
+                                t('cost.detail', {
+                                  input: compactTokens(message.activity.usage.inputTokens, locale),
+                                  output: compactTokens(message.activity.usage.outputTokens, locale),
+                                }),
+                                // Outils de la réponse : « Exécutions de code × 2, Images créées × 1 · 0,58 € ».
+                                ...(message.activity.usage.tools
+                                  ? [
+                                      t('cost.tools', {
+                                        list: Object.entries(message.activity.usage.tools.calls)
+                                          .map(([meter, count]) => `${t(`settings.meter.${meter}` as MessageKey)} × ${count}`)
+                                          .join(', '),
+                                        euros: smallEuros(message.activity.usage.tools.euros, locale),
+                                      }),
+                                    ]
+                                  : []),
+                                ...(message.activity.usage.personal ? [t('cost.personalTokens')] : []),
+                              ].join('\n')}
+                            >
+                              {t('cost.tokens', { count: compactTokens(message.activity.usage.inputTokens + message.activity.usage.outputTokens, locale) })}
+                              {' · '}
+                              {(() => {
+                                const cost = responseCost(message.activity.usage)
+                                return cost === 'personal' ? t('cost.personal') : cost === null ? t('cost.unpriced') : smallEuros(cost, locale)
+                              })()}
+                            </span>
+                          )}
                           {message.branch && <BranchSwitcher branch={message.branch} disabled={sending} onSelect={(id) => void selectBranch(id)} />}
                           {message.role === 'assistant' ? (
                             <>
@@ -1601,6 +1815,7 @@ function App() {
                       )}
                     </div>
                   </article>
+                  </Fragment>
                   )
                 })}
 
@@ -1610,8 +1825,8 @@ function App() {
                       {activeAgent ? (
                         <MessageAgentAvatar avatar={activeAgent.avatar} mood={agentMood} />
                       ) : responder.kind === 'model' ? (
-                        <span className="message-badge">
-                          <ProviderLogo provider={responder.provider} size={16} />
+                        <span className="message-model-logo">
+                          <ProviderLogo provider={responder.provider} size={36} />
                         </span>
                       ) : (
                         <span className="message-badge">✳</span>
@@ -1632,7 +1847,7 @@ function App() {
                       ) : streamingText || continuing ? (
                         <>
                           <Citations.Provider value={citationScope([], agentSteps)}>
-                            <Markdown source={(continuing ?? '') + streamingText} showCode={wantsCode(shownMessages.at(-1)?.role === 'user' ? shownMessages.at(-1)!.content : '')} />
+                            <Markdown streaming source={(continuing ?? '') + streamingText} showCode={wantsCode(shownMessages.at(-1)?.role === 'user' ? shownMessages.at(-1)!.content : '')} />
                           </Citations.Provider>
                           {!streamingText && (
                             <div className="typing-indicator" aria-label={t('chat.answering')}>
@@ -1653,8 +1868,8 @@ function App() {
                     </div>
                   </div>
                 )}
-                <div ref={bottomRef} />
               </section>
+              </PrototypeEdits.Provider>
             )}
           </div>
 
@@ -1684,7 +1899,8 @@ function App() {
                   }}
                 />
               )}
-              {conversationIsEmpty && activeConversation && !historyLoading && !messagesLoading && (
+              {/* Le bonhomme (ou le logo du modèle) dépasse de la saisie, avant comme pendant la conversation : un clic change qui répond. */}
+              {activeConversation && !historyLoading && !messagesLoading && (
                 canWrite ? (
                   <ResponderPicker
                     controlRef={pickerRef}
@@ -1696,6 +1912,9 @@ function App() {
                     onOpenChange={(open) => (open ? setPickerOpen(true) : closePicker())}
                     onPick={pickResponder}
                     onConnectProvider={openModelsPanel}
+                    auto={autoIds.has(activeConversation.id)}
+                    ghost={autoIds.has(activeConversation.id) && !sending && spin?.conversationId !== activeConversation.id}
+                    spin={spin?.conversationId === activeConversation.id ? spin : null}
                   />
                 ) : (
                   activeAgent && (
@@ -1707,6 +1926,21 @@ function App() {
                     </div>
                   )
                 )
+              )}
+              {/* Contexte de la conversation : petit cercle au-dessus du bouton d'envoi, hors de la saisie. */}
+              {activeConversation && !activeConversation.temporary && !historyLoading && !messagesLoading && shownMessages.length > 0 && (
+                <ContextRing key={activeConversation.id} conversationId={activeConversation.id} version={shownMessages.length * 2 + (sending ? 1 : 0)} canWrite={canWrite} onError={setError} />
+              )}
+              {target && (
+                <div className="composer-attachments">
+                  <span className="composer-target">
+                    <SquareDashedMousePointer size={12} aria-hidden="true" />
+                    <span>{t('artifact.target', { label: target.label })}</span>
+                    <button type="button" aria-label={t('artifact.targetRemove')} title={t('artifact.targetRemove')} onClick={() => setTarget(null)}>
+                      <X size={12} />
+                    </button>
+                  </span>
+                </div>
               )}
               {activeFiles.length > 0 && (
                 <div className="composer-attachments">
@@ -1777,17 +2011,6 @@ function App() {
                       event.target.value = ''
                     }}
                   />
-                  {voice.dictation && (
-                    <DictationButton
-                      disabled={!canWrite || messagesLoading}
-                      language={preferences.locale ?? 'fr'}
-                      onError={setError}
-                      onText={(text) => {
-                        setInput((current) => (current.trim() ? `${current.trimEnd()} ${text}` : text))
-                        requestAnimationFrame(() => inputRef.current?.focus())
-                      }}
-                    />
-                  )}
                 </div>
                 <textarea
                   ref={inputRef}
@@ -1802,6 +2025,17 @@ function App() {
                   disabled={messagesLoading || !canWrite}
                 />
                 <div className="composer-actions">
+                  {voice.dictation && (
+                    <DictationButton
+                      disabled={!canWrite || messagesLoading}
+                      language={preferences.locale ?? 'fr'}
+                      onError={setError}
+                      onText={(text) => {
+                        setInput((current) => (current.trim() ? `${current.trimEnd()} ${text}` : text))
+                        requestAnimationFrame(() => inputRef.current?.focus())
+                      }}
+                    />
+                  )}
                   {sending ? (
                     <button
                       className="send-button stop-button"
@@ -1831,13 +2065,30 @@ function App() {
           </footer>
         </div>
       </section>
-      {artifact && <ArtifactPanel key={artifact.opening} artifact={artifact} onClose={closeArtifact} />}
+      {artifact && (
+        <ArtifactPanel
+          key={artifact.opening}
+          artifact={artifact}
+          onClose={closeArtifact}
+          {...(canWrite
+            ? {
+                onTarget: (next: PrototypeTarget) => {
+                  setTarget(next)
+                  // Petit écran : le panneau couvre tout ; on revient au champ de saisie.
+                  if (window.matchMedia('(max-width: 900px)').matches) closeArtifact()
+                  inputRef.current?.focus()
+                },
+              }
+            : {})}
+        />
+      )}
       {openedDocument && <DocumentPanel key={openedDocument.opening} source={openedDocument.source} onClose={closeDocument} />}
       {previewedFile && <FilePreviewPanel key={previewedFile.file.id} conversationId={previewedFile.conversationId} file={previewedFile.file} onClose={closePreview} />}
     </main>
     </LinkTrust.Provider>
     </DocumentViewer.Provider>
     </ArtifactContext.Provider>
+    </WorkflowStudioProvider>
   )
 }
 

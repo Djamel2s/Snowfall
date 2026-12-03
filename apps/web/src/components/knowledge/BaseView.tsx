@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
-import { ArrowRight, BookOpen, ChevronRight, FileText, Folder, FolderInput, FolderPlus, Link2, LoaderCircle, Lock, LockOpen, Pencil, RefreshCw, Search, Share2, Sparkles, Trash2, TriangleAlert, Upload, X } from 'lucide-react'
-import { api, type KnowledgeFolder, type KnowledgeSource, type LibraryBaseDetail } from '../../lib/api'
+import { ArrowRight, ChevronRight, FileText, Folder, FolderInput, FolderPlus, Link2, LoaderCircle, Lock, Pencil, RefreshCw, Search, Sparkles, Trash2, TriangleAlert, Upload } from 'lucide-react'
+import { api, type KnowledgeFolder, type KnowledgeSource, type LibraryBase, type LibraryBaseDetail } from '../../lib/api'
 import { useDocumentViewer } from '../../lib/document-view'
 import { formatNumber, useI18n } from '../../lib/i18n'
 import { failureKey } from '../../lib/knowledge-status'
 import { safeHref } from '../../lib/markdown'
-import SharePanel from '../SharePanel'
-import { EntityIcon, IconPicker } from '../ui/EntityIcon'
-import { InlineEdit, ListEmpty, ListRow, ListRows, ListSection, PanelBack, RowAction, SectionAction } from '../ui/List'
+import { BaseIcon } from '../ui/EntityIcon'
+import { InlineEdit, ListEmpty, ListRow, ListRows, ListSection, PanelBack, PanelNew, PanelSearch, RowMenu, SectionAction } from '../ui/List'
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024
 const POLL_MS = 1_500
@@ -31,6 +30,8 @@ type Props = {
   onBack: () => void
   onDeleted: () => void
   onChanged: () => void
+  /** « ⋯ » → Modifier : photo, nom, confidentialité, partage. */
+  onEdit: (base: LibraryBase) => void
 }
 
 /**
@@ -39,7 +40,7 @@ type Props = {
  * ranger, renommer, partager, rendre confidentielle ; ouvrir un document le
  * montre tel que les agents le lisent.
  */
-export default function BaseView({ baseId, fallbackName, canWrite, onBack, onDeleted, onChanged }: Props) {
+export default function BaseView({ baseId, fallbackName, canWrite, onBack, onDeleted, onChanged, onEdit }: Props) {
   const { t } = useI18n()
   const viewer = useDocumentViewer()
   const [detail, setDetail] = useState<LibraryBaseDetail | null>(null)
@@ -52,9 +53,8 @@ export default function BaseView({ baseId, fallbackName, canWrite, onBack, onDel
   const [linking, setLinking] = useState(false)
   const [link, setLink] = useState('')
   const [moving, setMoving] = useState<string | null>(null)
-  const [armed, setArmed] = useState<string | null>(null)
-  const [sharing, setSharing] = useState(false)
   const [dragging, setDragging] = useState(false)
+  const [query, setQuery] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const refresh = useCallback(() => setVersion((current) => current + 1), [])
 
@@ -94,8 +94,11 @@ export default function BaseView({ baseId, fallbackName, canWrite, onBack, onDel
   // Dossier ouvert supprimé entre-temps : retour à la racine.
   const openFolder = folderId && folders.some((folder) => folder.id === folderId) ? folderId : null
   const path = folderPath(folders, openFolder)
-  const childFolders = folders.filter((folder) => folder.parentId === openFolder).sort((a, b) => a.name.localeCompare(b.name))
-  const sources = (detail?.sources ?? []).filter((source) => (source.folderId ?? null) === openFolder)
+  // Recherche : dans toute la base, pas seulement le dossier ouvert.
+  const needle = query.trim().toLocaleLowerCase()
+  const found = (name: string) => name.toLocaleLowerCase().includes(needle)
+  const childFolders = folders.filter((folder) => (needle ? found(folder.name) : folder.parentId === openFolder)).sort((a, b) => a.name.localeCompare(b.name))
+  const sources = (detail?.sources ?? []).filter((source) => (needle ? found(source.name) : (source.folderId ?? null) === openFolder))
   const base = detail?.base
   const canEdit = canWrite && Boolean(base && base.access !== 'view')
   const isOwner = base?.access === 'owner'
@@ -134,12 +137,6 @@ export default function BaseView({ baseId, fallbackName, canWrite, onBack, onDel
     if (href) window.open(href, '_blank', 'noopener,noreferrer')
   }
 
-  const confirm = (id: string, action: () => void) => {
-    if (armed !== id) return setArmed(id)
-    setArmed(null)
-    action()
-  }
-
   return (
     <div
       className={`list-panel library-base${dragging ? ' dragging' : ''}`}
@@ -155,82 +152,34 @@ export default function BaseView({ baseId, fallbackName, canWrite, onBack, onDel
         if (canEdit) addFiles([...event.dataTransfer.files])
       }}
     >
+      {/* Même haut que les autres panneaux (« Nouveau », recherche), puis la base. */}
+      {canEdit && <PanelNew label={t('knowledge.addFile')} icon={<Upload size={17} />} onClick={() => fileRef.current?.click()} disabled={busy} />}
+      <PanelSearch value={query} onChange={setQuery} placeholder={t('library.searchDocuments')} />
       <PanelBack label={t('library.back')} onClick={onBack} />
-      {renaming === 'base' ? (
-        <InlineEdit
-          initial={title}
-          label={t('common.rename')}
-          icon={<BookOpen size={14} />}
-          onSubmit={(name) => {
-            setRenaming(null)
-            void run(() => api.updateLibraryBase(baseId, { name }))
-          }}
-          onCancel={() => setRenaming(null)}
-        />
-      ) : (
-        <div className="project-view-head">
-          {base && canEdit ? (
-            <IconPicker
-              image={base.icon}
-              size={20}
-              fallback={base.confidential ? <Lock size={16} /> : <BookOpen size={16} />}
-              disabled={busy}
-              onChange={(icon) => void run(() => api.updateLibraryBase(baseId, { icon }))}
-              onError={setError}
-            />
-          ) : (
-            <EntityIcon image={base?.icon} size={20} fallback={base?.confidential ? <Lock size={16} /> : <BookOpen size={16} />} />
-          )}
-          <strong title={title}>{title}</strong>
-          {base && (
-            <span className="list-section-actions">
-              {canEdit && (
-                <SectionAction label={t('common.rename')} onClick={() => setRenaming('base')}>
-                  <Pencil size={13} />
-                </SectionAction>
-              )}
-              {isOwner && (
-                <SectionAction label={t('library.share')} pressed={sharing} onClick={() => setSharing(!sharing)}>
-                  <Share2 size={13} />
-                </SectionAction>
-              )}
-              {canEdit && (
-                <SectionAction
-                  label={`${t('knowledge.confidential')} — ${t('knowledge.confidentialHint')}`}
-                  pressed={base.confidential}
-                  disabled={busy}
-                  onClick={() => void run(() => api.updateLibraryBase(baseId, { confidential: !base.confidential }))}
-                >
-                  {base.confidential ? <Lock size={13} /> : <LockOpen size={13} />}
-                </SectionAction>
-              )}
-              {isOwner && (
-                <button
-                  type="button"
-                  className={`projects-add-button${armed === 'base' ? ' armed' : ''}`}
-                  aria-label={t('library.delete')}
-                  title={armed === 'base' ? t('library.deleteConfirm') : t('library.delete')}
-                  onBlur={() => setArmed(null)}
-                  onClick={() =>
-                    confirm(
-                      'base',
-                      () =>
-                        void api
-                          .deleteLibraryBase(baseId)
-                          .then(onDeleted)
-                          .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : t('knowledge.failed.generic'))),
-                    )
-                  }
-                >
-                  <Trash2 size={13} />
-                </button>
-              )}
-            </span>
-          )}
-        </div>
-      )}
+      <div className="project-view-head">
+        <BaseIcon image={base?.icon} size={22} confidential={base?.confidential} />
+        <strong title={title}>{title}</strong>
+        {base && (
+          <RowMenu
+            className="head-menu"
+            label={t('menu.more', { name: title })}
+            items={[
+              canEdit && { label: t('common.edit'), icon: <Pencil size={14} />, onSelect: () => onEdit(base) },
+              isOwner && {
+                label: t('library.delete'),
+                icon: <Trash2 size={14} />,
+                danger: true,
+                onSelect: () =>
+                  void api
+                    .deleteLibraryBase(baseId)
+                    .then(onDeleted)
+                    .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : t('knowledge.failed.generic'))),
+              },
+            ]}
+          />
+        )}
+      </div>
       {base && !canEdit && <p className="settings-hint library-readonly">{t('library.readOnly')}</p>}
-      {sharing && base && <SharePanel resource={{ type: 'knowledge_base', id: baseId, name: title }} onError={setError} />}
       {base?.confidential && (
         <p className="knowledge-note">
           <Lock size={11} /> {t('knowledge.confidentialHint')}
@@ -354,19 +303,13 @@ export default function BaseView({ baseId, fallbackName, canWrite, onBack, onDel
                   trailing={<span className="list-row-chip muted">{inside}</span>}
                   actions={
                     canEdit ? (
-                      <>
-                        <RowAction label={t('common.rename')} onClick={() => setRenaming(folder.id)}>
-                          <Pencil size={12} />
-                        </RowAction>
-                        <RowAction
-                          label={armed === folder.id ? t('library.deleteFolderConfirm') : t('library.deleteFolder', { name: folder.name })}
-                          armed={armed === folder.id}
-                          onBlur={() => setArmed(null)}
-                          onClick={() => confirm(folder.id, () => void run(() => api.deleteKnowledgeFolder(folder.id)))}
-                        >
-                          <X size={12} />
-                        </RowAction>
-                      </>
+                      <RowMenu
+                        label={t('menu.more', { name: folder.name })}
+                        items={[
+                          { label: t('common.rename'), icon: <Pencil size={14} />, onSelect: () => setRenaming(folder.id) },
+                          { label: t('common.delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void run(() => api.deleteKnowledgeFolder(folder.id)) },
+                        ]}
+                      />
                     ) : undefined
                   }
                 />
@@ -386,24 +329,14 @@ export default function BaseView({ baseId, fallbackName, canWrite, onBack, onDel
                   onClick={source.status === 'ready' || source.kind === 'link' ? () => open(source) : undefined}
                   actions={
                     canEdit ? (
-                      <>
-                        <RowAction label={t('library.move', { name: source.name })} expanded={moving === source.id} onClick={() => setMoving(moving === source.id ? null : source.id)}>
-                          <FolderInput size={12} />
-                        </RowAction>
-                        {source.status === 'error' && failureKey(source.errorCode) !== 'knowledge.failed.format' && (
-                          <RowAction label={t('knowledge.reindex')} onClick={() => void run(() => api.reindexKnowledgeSource(source.id))}>
-                            <RefreshCw size={12} />
-                          </RowAction>
-                        )}
-                        <RowAction
-                          label={armed === source.id ? t('common.confirm') : t('knowledge.remove', { name: source.name })}
-                          armed={armed === source.id}
-                          onBlur={() => setArmed(null)}
-                          onClick={() => confirm(source.id, () => void run(() => api.deleteKnowledgeSource(source.id)))}
-                        >
-                          <X size={12} />
-                        </RowAction>
-                      </>
+                      <RowMenu
+                        label={t('menu.more', { name: source.name })}
+                        items={[
+                          { label: t('library.moveShort'), icon: <FolderInput size={14} />, checked: moving === source.id, onSelect: () => setMoving(moving === source.id ? null : source.id) },
+                          source.status === 'error' && failureKey(source.errorCode) !== 'knowledge.failed.format' && { label: t('knowledge.reindex'), icon: <RefreshCw size={14} />, onSelect: () => void run(() => api.reindexKnowledgeSource(source.id)) },
+                          { label: t('common.delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void run(() => api.deleteKnowledgeSource(source.id)) },
+                        ]}
+                      />
                     ) : undefined
                   }
                 >

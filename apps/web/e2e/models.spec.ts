@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { mockApi } from './mock-api'
+import { menuAction, mockApi } from './mock-api'
 
 // Parcours : le panneau « Modèles ». Un membre pose SA clé quand l'organisation
 // l'autorise (clé vérifiée, jamais réaffichée, retirable) ; sinon il sait pourquoi
@@ -7,6 +7,8 @@ import { mockApi } from './mock-api'
 // l'organisation et autorise les clés personnelles. Le choix du modèle y mène.
 
 const KEY = 'sk-test-secret-abcd1234'
+/** Image PNG d'un pixel. */
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 
 async function openPanel(page: Page, name: string) {
   await page.getByPlaceholder(/Posez votre question/).waitFor()
@@ -22,21 +24,27 @@ async function newConversation(page: Page) {
   await page.getByRole('button', { name: 'Changer d’agent ou de modèle' }).first().waitFor()
 }
 
-const row = (page: Page, name: string) => page.locator('.models-panel .list-row', { hasText: name })
-/** Grille par défaut : une tuile par fournisseur. */
-const tile = (page: Page, name: string) => page.locator('.models-panel').getByRole('button', { name: `Ouvrir ${name}`, exact: true })
+/** Catalogue : tous les fournisseurs intégrés (« Mes fournisseurs » au-dessus : ceux qui servent déjà). */
+const catalog = (page: Page) => page.locator('.models-panel').getByRole('region', { name: 'Catalogue' })
+const mine = (page: Page) => page.locator('.models-panel').getByRole('region', { name: 'Mes fournisseurs' })
+const row = (page: Page, name: string) => catalog(page).locator('.list-row', { hasText: name })
+/** Grille par défaut : une tuile par fournisseur (la première : dans « Mes fournisseurs » s'il y est). */
+const tile = (page: Page, name: string) => page.locator('.models-panel').getByRole('button', { name: `Ouvrir ${name}`, exact: true }).first()
 
 test('membre : sa clé refusée puis acceptée, jamais réaffichée, le modèle devient disponible, puis retirée', async ({ page }, info) => {
   const api = await mockApi(page, { role: 'member', personalKeys: ['openai'] })
   await page.goto('/')
   await openPanel(page, 'Modèles')
   // Grille par défaut, recherche, puis liste détaillée : une seule info d'état par ligne.
-  await expect(page.locator('.models-panel .grid-tile')).toHaveCount(4)
+  // Mes fournisseurs : celui qui sert déjà (Mistral, inclus) ; le catalogue : tous.
+  await expect(mine(page).locator('.grid-tile')).toHaveCount(1)
+  await expect(mine(page).getByRole('button', { name: 'Ouvrir Mistral' })).toBeVisible()
+  await expect(catalog(page).locator('.grid-tile')).toHaveCount(4)
   await page.screenshot({ path: info.outputPath('modeles-grille.png') })
   await page.getByRole('textbox', { name: 'Chercher un fournisseur' }).fill('open')
-  await expect(page.locator('.models-panel .grid-tile')).toHaveCount(1)
+  await expect(catalog(page).locator('.grid-tile')).toHaveCount(1)
   await page.getByRole('textbox', { name: 'Chercher un fournisseur' }).fill('')
-  await page.getByRole('button', { name: 'Afficher en liste détaillée' }).click()
+  await catalog(page).getByRole('button', { name: 'Afficher en liste détaillée' }).click()
   await expect(row(page, 'Mistral')).toContainText('Inclus')
   await expect(row(page, 'OpenAI')).toHaveText(/OpenAI\s*À connecter/)
   await row(page, 'OpenAI').getByRole('button').first().click()
@@ -58,6 +66,8 @@ test('membre : sa clé refusée puis acceptée, jamais réaffichée, le modèle 
   await card.getByRole('button', { name: 'Modèles' }).click()
   await expect(row(page, 'OpenAI')).toContainText('Ma clé ••••1234')
   await expect(row(page, 'OpenAI')).toContainText('Prêt')
+  // Prêt : il rejoint « Mes fournisseurs ».
+  await expect(mine(page).getByRole('button', { name: 'Ouvrir OpenAI' })).toBeVisible()
 
   // Catalogue relu : le modèle ouvert par la clé est proposé.
   await newConversation(page)
@@ -119,14 +129,17 @@ test('administrateur : nouveau fournisseur (adresse refusée puis acceptée), mo
   await openPanel(page, 'Modèles')
   await page.getByRole('button', { name: 'Nouveau fournisseur' }).click()
 
-  const form = page.getByRole('form', { name: 'Fournisseur personnalisé' })
+  const form = page.getByRole('form', { name: 'Nouveau fournisseur' })
+  // Une photo, comme pour un connecteur.
+  await form.locator('input[type=file][accept^=image]').setInputFiles({ name: 'routeur.png', mimeType: 'image/png', buffer: PNG })
+  await expect(form.locator('.creation-photo img')).toHaveAttribute('src', /^data:image\/(webp|jpeg);base64,/)
   await form.getByLabel('Nom').fill('Routeur')
-  await form.getByLabel('Adresse de l’API (https://…/v1)').fill('https://localhost/v1')
+  await form.getByLabel('Adresse', { exact: true }).fill('https://localhost/v1')
   await form.getByLabel('Clé d’API (facultative)').fill('sk-routeur-secret-4321')
   await form.getByRole('button', { name: 'Ajouter' }).click()
-  await expect(page.getByRole('alert')).toContainText('Adresse refusée')
+  await expect(form.getByRole('alert')).toContainText('Adresse refusée')
 
-  await form.getByLabel('Adresse de l’API (https://…/v1)').fill('https://openrouter.ai/api/v1')
+  await form.getByLabel('Adresse', { exact: true }).fill('https://openrouter.ai/api/v1')
   await form.getByRole('button', { name: 'Ajouter' }).click()
   // Sa fiche s'ouvre : prêt, adresse et indice de la clé (administrateur).
   const card = page.getByRole('region', { name: 'Routeur', exact: true })
@@ -139,19 +152,28 @@ test('administrateur : nouveau fournisseur (adresse refusée puis acceptée), mo
   // Dans la liste, puis dans le choix du modèle.
   await card.getByRole('button', { name: 'Modèles' }).click()
   await expect(tile(page, 'Routeur')).toBeVisible()
+  await expect(mine(page).getByRole('button', { name: 'Ouvrir Routeur' }).locator('img')).toHaveAttribute('src', /^data:image\/(webp|png|jpeg)/)
   await page.screenshot({ path: info.outputPath('modeles-grille-personnalise.png') })
   await newConversation(page)
   await page.getByRole('button', { name: 'Changer d’agent ou de modèle' }).first().click()
   await expect(page.getByRole('option', { name: /Routeur · llama-70b/ })).toBeVisible()
   await page.keyboard.press('Escape')
 
-  // Retirer : deux clics.
+  // « ⋯ » de la tuile › Modifier : photo et nom pré-remplis ; seul le nom changé est envoyé.
   await openPanel(page, 'Modèles')
-  await tile(page, 'Routeur').click()
-  await card.getByRole('button', { name: 'Retirer' }).click()
-  await card.getByRole('button', { name: 'Confirmer' }).click()
-  await expect(tile(page, 'Routeur')).toHaveCount(0)
-  expect(api.providerCalls).toEqual(['add:Routeur', 'add:Routeur', 'remove:cp-1'])
+  await menuAction(mine(page), 'Routeur', 'Modifier')
+  const edit = page.getByRole('form', { name: 'Modifier le fournisseur' })
+  await expect(edit.getByRole('textbox', { name: 'Nom' })).toHaveValue('Routeur')
+  await expect(edit.locator('.creation-photo img')).toHaveAttribute('src', /^data:image\//)
+  await edit.getByRole('textbox', { name: 'Nom' }).fill('Routeur interne')
+  await edit.getByRole('button', { name: 'Enregistrer', exact: true }).click()
+  await expect(tile(page, 'Routeur interne')).toBeVisible()
+
+  // Retirer : deux clics.
+  await tile(page, 'Routeur interne').click()
+  await menuAction(page.getByRole('region', { name: 'Routeur interne', exact: true }), 'Routeur interne', 'Retirer', { confirm: true })
+  await expect(tile(page, 'Routeur interne')).toHaveCount(0)
+  expect(api.providerCalls).toEqual(['add:custom:Routeur', 'add:custom:Routeur', 'icon:cp-1:set', 'name:cp-1:Routeur interne', 'remove:cp-1'])
 })
 
 test('membre : voit les fournisseurs personnalisés, sans adresse, sans « Nouveau fournisseur » ni retrait', async ({ page }) => {
@@ -164,5 +186,45 @@ test('membre : voit les fournisseurs personnalisés, sans adresse, sans « Nouve
   await expect(card).toContainText('2 modèles')
   await expect(card).not.toContainText('openrouter.ai')
   await expect(card).not.toContainText('4321')
-  await expect(card.getByRole('button', { name: 'Retirer' })).toHaveCount(0)
+  await expect(card.getByRole('button', { name: "Plus d'actions : Routeur" })).toHaveCount(0)
+})
+
+test('fournisseurs préréglés : listés, fermés d’office ; un administrateur connecte Groq avec la clé de l’organisation', async ({ page }, info) => {
+  const api = await mockApi(page, { role: 'admin', allowedPresets: ['groq'] })
+  await page.goto('/')
+  await openPanel(page, 'Modèles')
+  // Les nouveaux fournisseurs sont là, y compris les hébergeurs français.
+  for (const name of ['Groq', 'DeepSeek', 'OpenRouter', 'Hugging Face', 'Scaleway']) await expect(tile(page, name)).toBeVisible()
+  await page.screenshot({ path: info.outputPath('fournisseurs.png') })
+
+  await tile(page, 'Groq').click()
+  const card = page.getByRole('region', { name: 'Groq', exact: true })
+  await card.getByLabel('Clé de l’organisation · Clé d’API').fill('gsk_organisation_4321')
+  await card.getByRole('button', { name: 'Connecter' }).click()
+  await expect(card.locator('.connector-admin .connector-ready-line')).toContainText('••••4321')
+  expect(api.keyCalls).toEqual(['set:organization:groq'])
+})
+
+test('serveur local : préréglage Ollama, adresse hors liste blanche refusée, puis ajouté', async ({ page }, info) => {
+  const api = await mockApi(page, { role: 'admin' })
+  await page.goto('/')
+  await openPanel(page, 'Modèles')
+  await page.getByRole('button', { name: 'Nouveau fournisseur' }).click()
+  const card = page.getByRole('form', { name: 'Nouveau fournisseur' })
+  await card.getByRole('radio', { name: 'Serveur local' }).click()
+  await expect(card).toContainText('Seules les adresses autorisées par la plateforme')
+
+  // Adresse interne hors liste : refusée, avec la raison.
+  await card.getByLabel('Préréglage').selectOption('Ollama')
+  await expect(card.getByLabel('Adresse', { exact: true })).toHaveValue('http://localhost:11434/v1')
+  await card.getByLabel('Adresse', { exact: true }).fill('http://169.254.169.254/latest')
+  await card.getByRole('button', { name: 'Ajouter' }).click()
+  await expect(card.getByRole('alert')).toContainText('Adresse hors de la liste autorisée par la plateforme')
+
+  // Préréglage : ajouté, présenté comme serveur local.
+  await card.getByLabel('Préréglage').selectOption('LM Studio')
+  await card.getByRole('button', { name: 'Ajouter' }).click()
+  await expect(page.getByRole('region', { name: 'LM Studio', exact: true })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('serveur-local.png') })
+  expect(api.providerCalls).toEqual(['add:local:Ollama', 'add:local:LM Studio'])
 })

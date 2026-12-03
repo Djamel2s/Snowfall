@@ -60,7 +60,8 @@ const judge = values.judge ? selection(values.judge) : undefined;
 
 // Seulement les fournisseurs utilisés, avec les mêmes limites que l'API.
 const limits = { maxOutputTokens: Number(process.env.LLM_MAX_OUTPUT_TOKENS ?? 16_000), timeoutMs: 120_000 };
-const keys: Record<ProviderId, string | undefined> = {
+// Fournisseurs préréglés (Groq, DeepSeek…) : non évalués ici, faute de clé de plateforme.
+const keys: Partial<Record<ProviderId, string | undefined>> = {
   mistral: process.env.MISTRAL_API_KEY,
   openai: process.env.OPENAI_API_KEY,
   anthropic: process.env.ANTHROPIC_API_KEY,

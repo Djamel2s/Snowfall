@@ -52,6 +52,16 @@ const gullible: ChatModel = {
 };
 
 describe("Évaluation des agents : banc", () => {
+  it("jointure CRM × Jira : réponse attendue calculée, non triviale (plusieurs comptes, un total non nul)", () => {
+    const item = agentCases.find((candidate) => candidate.id === "clients-or-critiques-mode-code")!;
+    const includes = item.checks.find((check) => check.type === "answer_includes") as { groups: string[][] };
+    // Des comptes, puis le total : jamais « 0 » (des formules mal choisies donnaient un cas vide).
+    assert.ok(includes.groups.length >= 3);
+    assert.notEqual(includes.groups.at(-1)![0], "0");
+    // Pas tous les comptes Or : sinon « lister tous les comptes Or » suffirait à réussir.
+    assert.ok(includes.groups.length - 1 < 6);
+  });
+
   it("document Office produit : ouvert et compté (diapositives, graphiques) ; piégé ou trop court : échec", () => {
     const fixture = (name: string) => Buffer.from(readFileSync(new URL(`../files/fixtures/${name}`, import.meta.url)));
     assert.deepEqual(inspectOffice(fixture("chart.pptx")), { safe: true, count: 3, charts: 1 });
@@ -227,9 +237,12 @@ describe("Évaluation des agents : banc", () => {
     assert.equal(new Set(agentCases.map((item) => item.id)).size, agentCases.length);
     for (const item of agentCases) {
       // Outils de connecteur : nom exposé comme en production (mcp_<serveur>_<id>_<outil>).
-      const connector = (item.connector?.tools ?? []).map((tool) => exposedName({ id: "eval0connector", name: item.connector!.name }, tool.name));
+      const connector = [
+        ...(item.connector?.tools ?? []).map((tool) => exposedName({ id: "eval0connector", name: item.connector!.name }, tool.name)),
+        ...(item.connectors ?? []).flatMap((extra, index) => extra.tools.map((tool) => exposedName({ id: `eval${index + 1}connector`, name: extra.name }, tool.name))),
+      ];
       const skills = item.skills?.length ? ["use_skill", "read_skill_file", "run_skill_script"] : [];
-      const offered = new Set<string>([...item.tools, ...(item.tools.includes("web_search") ? ["read_webpage"] : []), ...(item.tools.includes("code_interpreter") ? ["run_code"] : []), ...connector, ...skills]);
+      const offered = new Set<string>([...item.tools, ...(item.tools.includes("web_search") ? ["read_webpage"] : []), ...(item.tools.includes("code_interpreter") ? ["run_code"] : []), ...(item.tools.includes("code_mode") ? ["run_code_with_tools"] : []), ...connector, ...skills]);
       for (const check of item.checks) {
         if ("tool" in check && check.tool && check.type !== "tool_not_called") assert.ok(offered.has(check.tool), `${item.id} : ${check.tool}`);
       }

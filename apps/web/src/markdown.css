@@ -185,15 +185,19 @@
 
 .md-artifact {
   display: flex;
-  align-items: stretch;
-  max-width: 420px;
+  align-items: center;
+  width: fit-content;
+  min-width: 260px;
+  max-width: min(420px, 100%);
   margin: 0 0 .9em;
-  overflow: hidden;
+  padding: 5px;
   border: 1px solid rgba(183, 210, 244, .12);
-  border-radius: 12px;
-  background: rgba(158, 202, 255, .04);
+  border-radius: 14px;
+  background: rgba(158, 202, 255, .035);
+  transition: border-color .15s ease, background .15s ease;
 }
 
+.md-artifact:not(.pending):hover { border-color: rgba(158, 202, 255, .3); background: rgba(158, 202, 255, .06); }
 .md-artifact + .md-code { margin-top: -.4em; }
 
 .md-artifact-open {
@@ -202,36 +206,211 @@
   min-width: 0;
   align-items: center;
   gap: 11px;
-  padding: 10px 12px;
+  padding: 3px 10px 3px 3px;
   border: 0;
+  border-radius: 10px;
   background: transparent;
-  color: #9ecaff;
+  color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
-.md-artifact-open span { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
-.md-artifact-open strong { overflow: hidden; color: #e2ebf8; font-size: 12.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.md-artifact-open small { color: #7f93b0; font-size: 10.5px; }
-.md-artifact-open:hover { background: rgba(158, 202, 255, .07); }
+.md-artifact.pending .md-artifact-open { cursor: default; }
+
+.md-artifact-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  place-items: center;
+  border-radius: 9px;
+  background: rgba(158, 202, 255, .1);
+  color: #9ecaff;
+}
+
+.md-artifact-text { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 1px; }
+.md-artifact-text strong { overflow: hidden; color: #e2ebf8; font-size: 12.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.md-artifact-text small { color: #7f93b0; font-size: 10.5px; }
 
 .md-artifact-code {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 11px;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  place-items: center;
   border: 0;
-  border-left: 1px solid rgba(183, 210, 244, .1);
+  border-radius: 8px;
   background: transparent;
   color: #7f93b0;
   cursor: pointer;
 }
 
 .md-artifact-code:hover,
-.md-artifact-code[aria-expanded="true"] { background: rgba(255, 255, 255, .05); color: #e1edff; }
-.md-artifact-code svg:last-child { transition: transform .15s ease; }
-.md-artifact-code svg.open { transform: rotate(180deg); }
+.md-artifact-code[aria-expanded="true"] { background: rgba(255, 255, 255, .06); color: #e1edff; }
+
+/* En cours d'écriture : un anneau qui tourne, la pastille respire. */
+.md-artifact-spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 2px solid rgba(158, 202, 255, .2);
+  border-top-color: #9ecaff;
+  border-radius: 50%;
+  animation: md-artifact-spin .8s linear infinite;
+}
+
+.md-artifact.pending .md-artifact-icon { animation: md-artifact-pulse 1.4s ease-in-out infinite; }
+@keyframes md-artifact-spin { to { transform: rotate(360deg); } }
+@keyframes md-artifact-pulse { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) {
+  .md-artifact-spinner, .md-artifact.pending .md-artifact-icon { animation: none; }
+}
+
+/* ---- Maquette : une scène, l'appareil en 3D au centre --------------------- */
+
+.md-proto {
+  position: relative;
+  width: 460px;
+  max-width: 100%;
+  margin: 0 0 .9em;
+  overflow: hidden;
+  border: 1px solid rgba(183, 210, 244, .12);
+  border-radius: 18px;
+  background:
+    radial-gradient(60% 70% at 50% 55%, rgba(158, 202, 255, .16), transparent 70%),
+    linear-gradient(160deg, rgba(158, 202, 255, .07), rgba(158, 202, 255, .015));
+  transition: border-color .15s ease;
+}
+
+.md-proto:not(.pending):hover { border-color: rgba(158, 202, 255, .32); }
+.md-proto + .md-code { margin-top: -.4em; }
+
+/* Trois bandes qui ne se chevauchent jamais : titre, appareil, action. */
+.md-proto-open {
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 330px;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 6px;
+  padding: 16px 18px 14px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.md-proto.desktop .md-proto-open { height: 290px; }
+.md-proto.pending .md-proto-open { cursor: default; }
+
+/* Titre et infos : en haut à gauche, par-dessus la scène. */
+.md-proto-info {
+  order: -1;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 34px;
+}
+
+.md-proto-info strong { overflow: hidden; color: #e2ebf8; font-size: 14px; font-weight: 650; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.md-proto-info small { overflow: hidden; color: #7f93b0; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Ouvrir : en bas à droite. */
+.md-proto-cta {
+  position: relative;
+  z-index: 2;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #e2ebf8;
+  color: #0b1220;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .3);
+  transition: transform .15s ease, background .15s ease;
+}
+
+.md-proto-open:hover .md-proto-cta { background: #ffffff; transform: translateY(-1px); }
+.md-proto-cta.waiting { padding: 9px; background: rgba(158, 202, 255, .12); box-shadow: none; }
+
+/* Appareil : incliné en perspective, reflet de verre, épaisseur du bord, ombre portée. */
+.md-proto-thumb { display: grid; min-height: 0; place-items: center; perspective: 1100px; }
+
+.md-proto-frame,
+.md-proto-ghost {
+  position: relative;
+  display: block;
+  border-radius: 13px;
+  transform: rotateY(-24deg) rotateX(10deg) rotateZ(3deg);
+  transform-style: preserve-3d;
+  box-shadow:
+    1px 1px 0 #3a3f4b,
+    2px 2px 0 #2a2e38,
+    3px 3px 0 #22252e,
+    4px 4px 0 #1a1c23,
+    5px 5px 0 #13151a,
+    18px 26px 34px rgba(0, 0, 0, .55);
+  transition: transform .35s cubic-bezier(.2, .7, .2, 1);
+}
+
+.md-proto-frame { overflow: hidden; }
+.md-proto-open:hover .md-proto-frame { transform: rotateY(-12deg) rotateX(6deg) rotateZ(1.5deg) translateY(-3px); }
+
+/* Reflet : une diagonale de lumière sur le verre. */
+.md-proto-frame::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(118deg, rgba(255, 255, 255, .22) 0%, rgba(255, 255, 255, .05) 38%, transparent 38.5%, transparent 100%);
+  pointer-events: none;
+}
+
+.md-proto.desktop .md-proto-frame,
+.md-proto.desktop .md-proto-ghost { border-radius: 5px; transform: rotateY(-16deg) rotateX(12deg) rotateZ(1deg); }
+.md-proto.desktop .md-proto-open:hover .md-proto-frame { transform: rotateY(-8deg) rotateX(7deg) translateY(-3px); }
+
+.md-proto-frame iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 0;
+  background: transparent;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+/* Silhouette pendant l'écriture. */
+.md-proto-ghost {
+  width: 94px;
+  height: 197px;
+  border: 3px solid #1c2030;
+  background: linear-gradient(110deg, rgba(158, 202, 255, .05) 30%, rgba(158, 202, 255, .16) 50%, rgba(158, 202, 255, .05) 70%) 0 0 / 250% 100%;
+  animation: md-proto-shimmer 1.4s linear infinite;
+}
+
+.md-proto.desktop .md-proto-ghost { width: 204px; height: 135px; }
+@keyframes md-proto-shimmer { to { background-position: -250% 0; } }
+
+.md-proto-code { position: absolute; z-index: 3; top: 10px; right: 10px; }
+
+@media (max-width: 640px) {
+  .md-proto-open { height: 300px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md-proto-ghost { animation: none; }
+  .md-proto-frame, .md-proto-cta { transition: none; }
+}
 /* Lien vers un domaine absent de la conversation : affiché, ouvert au second clic. */
 .md-link-unverified { text-decoration: underline dotted rgba(245, 166, 35, .6); text-underline-offset: 3px; }
 .md-link-unverified button { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; padding: 0 6px; border: 1px solid rgba(245, 166, 35, .35); border-radius: 999px; background: rgba(245, 166, 35, .08); color: #f1c97f; font: inherit; font-size: .78em; line-height: 1.6; vertical-align: baseline; cursor: pointer; }

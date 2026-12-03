@@ -14,15 +14,17 @@ import { baseIconAad, baseNameAad, chunkAad, folderNameAad, sourceAad } from "..
 import { tokenAad, verifierAad } from "../mcp/connections.js";
 import { mcpServerAad, type Field as McpField } from "../mcp/store.js";
 import { memoryAad } from "../memory/store.js";
-import { projectNameAad } from "../projects/store.js";
+import { projectIconAad, projectNameAad } from "../projects/store.js";
 import { presetAad } from "../presets/store.js";
 import { promptAad } from "../prompts/store.js";
+import { workflowAad, workflowRunAad } from "../workflows/store.js";
 import { caseAad, versionAad } from "../quality/store.js";
 import { scheduleAad } from "../schedules/store.js";
 import { shareAad } from "../shares/store.js";
 import { groupAad } from "../sharing/store.js";
 import { skillAad, skillFileAad, skillVersionAad } from "../skills/store.js";
 import { instructionsAad } from "../workspace/preferences.js";
+import { designComponentAad } from "../design/components.js";
 import { keyVersionOf, type OrganizationKeyring } from "./keyring.js";
 
 // Inventaire de TOUTES les colonnes chiffrées par la clé d'organisation, avec
@@ -51,6 +53,12 @@ const s = (value: string | number | null | undefined) => String(value ?? "");
 export const ENCRYPTED_TABLES: EncryptedTable[] = [
   // ---- Organisation ------------------------------------------------------------
   { table: "agents", scope: "organization", keys: ["id"], fields: [{ column: "profile_enc", aad: (row, t) => profileAad(t.organizationId, s(row.id)) }] },
+  {
+    table: "design_components",
+    scope: "organization",
+    keys: ["id"],
+    fields: (["name", "html"] as const).map((field) => ({ column: field, aad: (row: Row, t: TenantContext) => designComponentAad(t.organizationId, s(row.id), field) })),
+  },
   { table: "member_groups", scope: "organization", keys: ["id"], fields: [{ column: "name", aad: (row, t) => groupAad(t.organizationId, s(row.id)) }] },
   { table: "agent_versions", scope: "organization", keys: ["id"], fields: [{ column: "instructions_enc", aad: (row, t) => versionAad(t.organizationId, s(row.id)) }] },
   {
@@ -122,7 +130,15 @@ export const ENCRYPTED_TABLES: EncryptedTable[] = [
     ],
   },
   { table: "message_feedback", scope: "user", keys: ["message_id"], fields: [{ column: "comment", aad: (row, t) => feedbackAad(t, s(row.message_id)) }] },
-  { table: "projects", scope: "user", keys: ["id"], fields: [{ column: "name", aad: (row, t) => projectNameAad(t, s(row.id)) }] },
+  {
+    table: "projects",
+    scope: "user",
+    keys: ["id"],
+    fields: [
+      { column: "name", aad: (row, t) => projectNameAad(t, s(row.id)) },
+      { column: "icon", aad: (row, t) => projectIconAad(t, s(row.id)) },
+    ],
+  },
   {
     table: "attachments",
     scope: "user",
@@ -218,6 +234,18 @@ export const ENCRYPTED_TABLES: EncryptedTable[] = [
     scope: "user",
     keys: ["id"],
     fields: (["name", "prompt"] as const).map((field) => ({ column: `${field}_enc`, aad: (row: Row, t: TenantContext) => scheduleAad(t.organizationId, s(row.id), field) })),
+  },
+  {
+    table: "workflows",
+    scope: "user",
+    keys: ["id"],
+    fields: (["name", "definition"] as const).map((field) => ({ column: `${field}_enc`, aad: (row: Row, t: TenantContext) => workflowAad(t.organizationId, s(row.id), field) })),
+  },
+  {
+    table: "workflow_runs",
+    scope: "user",
+    keys: ["id"],
+    fields: (["definition", "input"] as const).map((field) => ({ column: `${field}_enc`, aad: (row: Row, t: TenantContext) => workflowRunAad(t.organizationId, s(row.id), field) })),
   },
 ];
 

@@ -1,4 +1,5 @@
 import { createServer, type Server } from "node:http";
+import { createServer as createTlsServer } from "node:https";
 import { timingSafeEqual } from "node:crypto";
 import { collectDefaultMetrics, Counter, Histogram, Registry } from "prom-client";
 import type { AuditLog } from "../audit/audit.js";
@@ -58,9 +59,12 @@ export function countingAuditLog(inner: AuditLog, metrics: Metrics): AuditLog {
  * Point /metrics sur un port dédié, jamais derrière nginx : joignable
  * seulement depuis le réseau interne (Prometheus). Jeton facultatif en plus.
  */
-export function startMetricsServer(metrics: Metrics, options: { host: string; port: number; token?: string | undefined }): Server {
+export function startMetricsServer(
+  metrics: Metrics,
+  options: { host: string; port: number; token?: string | undefined; tls?: { cert: Buffer; key: Buffer } | undefined },
+): Server {
   const expected = options.token ? Buffer.from(`Bearer ${options.token}`) : null;
-  const server = createServer((request, response) => {
+  const handler = (request: import("node:http").IncomingMessage, response: import("node:http").ServerResponse) => {
     if (request.method !== "GET" || request.url !== "/metrics") {
       response.writeHead(404).end();
       return;
@@ -76,7 +80,9 @@ export function startMetricsServer(metrics: Metrics, options: { host: string; po
       (body) => response.writeHead(200, { "content-type": metrics.registry.contentType, "cache-control": "no-store" }).end(body),
       () => response.writeHead(500).end(),
     );
-  });
+  };
+  // TLS 1.3 quand l'API a son certificat (production) : Prometheus vérifie l'autorité interne.
+  const server: Server = options.tls ? createTlsServer({ ...options.tls, minVersion: "TLSv1.3" }, handler) : createServer(handler);
   server.listen(options.port, options.host);
   return server;
 }

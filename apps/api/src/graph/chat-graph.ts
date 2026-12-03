@@ -3,6 +3,7 @@ import { pseudonymizingModel } from "../privacy/pseudonymize.js";
 import { Annotation, Command, END, Send, START, StateGraph, interrupt, isGraphInterrupt, type BaseCheckpointSaver } from "@langchain/langgraph";
 import { exposureOf, gateOutbound, mergeExposure, type Exposure } from "../agent/exposure.js";
 import { knownNumbers } from "../agent/fidelity.js";
+import { toolDiscovery } from "../agent/discovery.js";
 import type { AgentTrace } from "../observability/tracing.js";
 import { INJECTION_NOTICE } from "../security/injection.js";
 import { runTool, toolSpec, type AgentTool, type Approver, type ToolPreview, type ToolSpec } from "../agent/tools.js";
@@ -73,6 +74,8 @@ export type ChatRequest = {
   memories?: string[] | undefined;
   /** Instructions personnalisées de l'utilisateur (qui il est, comment lui répondre). */
   profile?: string | undefined;
+  /** Composants de maquette de l'organisation (noms), pour les réutiliser. */
+  components?: string[] | undefined;
   /** Transcription complète (boucle d'agent) : remplace history + message. */
   turns?: ChatTurn[] | undefined;
   /** Outils proposés au modèle pour ce tour. */
@@ -200,6 +203,7 @@ export type ChatRunner = (
     memories?: string[] | undefined;
     /** Instructions personnalisées de l'utilisateur. */
     profile?: string | undefined;
+    components?: string[] | undefined;
     /** Outils disponibles : active la boucle d'agent. */
     tools?: AgentTool[] | undefined;
     /** Nombre maximal d'aller-retour modèle ↔ outils. */
@@ -214,6 +218,12 @@ export type ChatRunner = (
     exposure?: Exposure | undefined;
     /** Fournisseur externe : données personnelles remplacées par des jetons, restituées au retour. */
     pseudonymize?: boolean | undefined;
+    /**
+     * Découverte progressive des outils de connecteur (agent/discovery.ts). Pas par
+     * défaut : mesurée le 27 novembre, elle empêche le cache du fournisseur de servir
+     * (la liste d'outils change en cours de réponse) et coûte un tour de plus.
+     */
+    discovery?: boolean | undefined;
   },
   options?: {
     onToken?: (text: string) => void;
@@ -275,6 +285,7 @@ const AgentState = Annotation.Root({
   summary: Annotation<string | undefined>,
   memories: Annotation<string[] | undefined>,
   profile: Annotation<string | undefined>,
+  components: Annotation<string[] | undefined>,
   /** Texte visible produit par le modèle, toutes étapes confondues. */
   response: Annotation<string>,
   usage: Annotation<TokenUsage | undefined>,
@@ -309,10 +320,14 @@ export function buildAgentGraph(
   model: ChatModel,
   tools: AgentTool[],
   maxSteps: number,
-  options: { approve?: Approver; checkpointer?: BaseCheckpointSaver; trace?: AgentTrace; maxTokens?: number; generation?: GenerationOptions } = {},
+  options: { approve?: Approver; checkpointer?: BaseCheckpointSaver; trace?: AgentTrace; maxTokens?: number; generation?: GenerationOptions; discovery?: boolean } = {},
 ) {
   const maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
   const specs = tools.map(toolSpec);
+  // Découverte progressive (sur demande) : les outils des connecteurs ne sont décrits
+  // au modèle qu'une fois chargés (agent/discovery.ts). Exécution inchangée pour tous.
+  const discovery = options.discovery === true ? toolDiscovery(tools) : null;
+  const runnable = discovery?.tools ?? tools;
   // Exécution durable : la validation est une pause du graphe, enregistrée.
   const approve: Approver | undefined = options.checkpointer
     ? async ({ callId, name, preview }) => interrupt<Omit<PendingApproval, "id">, boolean>({ callId, name, preview }) === true
@@ -337,7 +352,8 @@ export function buildAgentGraph(
         summary: state.summary,
         ...(state.memories?.length ? { memories: state.memories } : {}),
         ...(state.profile ? { profile: state.profile } : {}),
-        ...(offerTools ? { tools: specs } : {}),
+        ...(state.components?.length ? { components: state.components } : {}),
+        ...(offerTools ? { tools: discovery ? discovery.specs(state.turns) : specs } : {}),
         ...(options.generation ? { generation: options.generation } : {}),
       };
       const span = options.trace?.model({ step: state.steps });
@@ -401,7 +417,7 @@ export function buildAgentGraph(
       let result: Awaited<ReturnType<typeof runTool>>;
       try {
         // Règle de deux : réponse exposée → les appels sortants demandent l'accord.
-        result = await runTool(gateOutbound(tools, input.exposure), call, signal, approve, (step) => config.writer?.({ tool: step }), input.exposure, input.known);
+        result = await runTool(gateOutbound(runnable, input.exposure), call, signal, approve, (step) => config.writer?.({ tool: step }), input.exposure, input.known);
       } catch (error) {
         // Pause pour validation : ce n'est pas une erreur (l'outil reprendra après la décision).
         span?.end({ status: isGraphInterrupt(error) ? "waiting" : "error" });
@@ -443,7 +459,7 @@ export function buildAgentGraph(
         const exposure = mergeExposure(exposureOf(state.turns), state.seed);
         // Contrôle de fidélité : seulement pour les outils qui le demandent, et une petite
         // liste de nombres (pas le texte) car l'appel est enregistré avec la reprise.
-        const grounded = (call: ToolCall) => tools.find((tool) => tool.name === call.name)?.grounded === true;
+        const grounded = (call: ToolCall) => runnable.find((tool) => tool.name === call.name)?.grounded === true;
         const known = calls.some(grounded) ? knownNumbers([state.summary ?? "", ...state.turns.map((turn) => turn.content)].join("\n")) : undefined;
         return calls.length ? calls.map((call) => new Send("tool", { call, exposure, ...(known && grounded(call) ? { known } : {}) })) : END;
       },
@@ -465,6 +481,7 @@ export function createChatRunner(base: ChatModel = echoModel): ChatRunner {
       ...(options.approve ? { approve: options.approve } : {}),
       ...(durable ? { checkpointer: durable.checkpointer } : {}),
       ...(options.trace ? { trace: options.trace } : {}),
+      ...(input.discovery === true ? { discovery: true } : {}),
     });
     const turns: ChatTurn[] = [
       ...(input.history ?? []),
@@ -482,7 +499,7 @@ export function createChatRunner(base: ChatModel = echoModel): ChatRunner {
         ? new Command({ resume: durable.resume })
         : durable?.continue
           ? null
-          : { turns, instructions: input.instructions, summary: input.summary, memories: input.memories, profile: input.profile, response: "", usage: undefined, steps: 0, seed: input.exposure },
+          : { turns, instructions: input.instructions, summary: input.summary, memories: input.memories, profile: input.profile, components: input.components, response: "", usage: undefined, steps: 0, seed: input.exposure },
       { ...config, streamMode: ["custom", "values"] },
     );
 

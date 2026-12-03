@@ -97,6 +97,8 @@ clauses contractuelles types, garanties complémentaires).
 | Profilage par la mémoire | Faits accumulés sur une personne | Désactivée par défaut, chaque ajout validé par l'utilisateur, liste visible et effaçable, jamais alimentée par un document | À évaluer |
 | Données envoyées hors du contrat de l'organisation | Clé personnelle d'un membre | Désactivée par défaut, autorisée fournisseur par fournisseur par un administrateur (tracé), retrait immédiat ; confidentiel toujours en local | À évaluer |
 | Diffusion trop large d'une conversation | Lien de partage transmis | Lecture réservée à l'organisation, durée limitée, révocation, audit des ouvertures, refus pour le confidentiel | À évaluer |
+| Effacement incomplet (droit à l'effacement) | Sauvegardes et journaux archivés | Données effacées de la base aussitôt ; elles subsistent, chiffrées, dans les sauvegardes et les journaux (WAL) jusqu'à leur rotation (35 jours) ; ni consultées ni restaurées hors sinistre ; après une restauration, les effacements postérieurs à la sauvegarde sont à rejouer (procédure à écrire, voir le plan d'action) | À évaluer |
+| Perte ou altération des données | Panne, sinistre, rançongiciel | Sauvegarde chaque nuit et journaux chiffrés toutes les 5 min (perte maximale : 5 min), copie hors site immuable, réplique, reprise complète exercée (40 s de restauration mesurées sur données d'exercice) ; journal d'audit chaîné (falsification détectée) | À évaluer |
 
 ## 5. Plan d'action
 
@@ -106,5 +108,7 @@ clauses contractuelles types, garanties complémentaires).
 | Fixer la base légale et informer les salariés | À compléter | |
 | Ajouter l'export des données d'un utilisateur | Équipe produit | Phase 3 |
 | Mémoire à long terme : désactivée par défaut, visible et effaçable (décision du 16/10) | Équipe produit | Phase 3 |
-| Test d'intrusion externe | À compléter | |
+| Test d'intrusion externe (cadrage et préparation prêts : PENTEST_SCOPE § 5 bis) | À compléter | |
+| Localisation des copies hors site (`BACKUP_REMOTE`) : stockage dans l'UE à choisir | Exploitation | Avant la mise en production |
+| Procédure de rejeu des effacements après une restauration | Équipe produit | Avant la mise en production |
 | Revue annuelle de cette AIPD | DPO | |

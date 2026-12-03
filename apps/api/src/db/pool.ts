@@ -39,9 +39,16 @@ export function getPool(): Pool {
 
   assertSecureConnection(connectionString);
 
+  // Connexions par instance d'API (défaut 10). À dimensionner avec le banc de
+  // charge (scripts/load-test.sh) et max_connections de PostgreSQL.
+  const max = Number(process.env.DATABASE_POOL_MAX ?? 10);
+  if (!Number.isInteger(max) || max < 1 || max > 100) {
+    throw new Error("DATABASE_POOL_MAX doit être un entier entre 1 et 100.");
+  }
+
   poolInstance = new Pool({
     connectionString,
-    max: 10,
+    max,
     connectionTimeoutMillis: 5_000,
     idleTimeoutMillis: 30_000,
     application_name: "snowfall-api",

@@ -134,18 +134,34 @@ async function main() {
 
   // Sauvegarde (facultatif) : lecture seule de toutes les données, RLS
   // ignorée (sinon le dump serait silencieusement incomplet), aucune écriture.
+  // REPLICATION : sauvegarde physique (pg_basebackup), base de la restauration
+  // à un instant précis ; elle ne donne aucun droit d'écriture.
   const backupPassword = process.env.BACKUP_DB_PASSWORD;
   if (backupPassword) {
     if (backupPassword.length < 16) throw new Error("BACKUP_DB_PASSWORD : 16 caractères minimum.");
     const role = client.escapeIdentifier("snowfall_backup");
     const exists = await client.query("SELECT 1 FROM pg_roles WHERE rolname = 'snowfall_backup'");
-    const options = `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS PASSWORD ${client.escapeLiteral(backupPassword)}`;
+    const options = `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE REPLICATION BYPASSRLS PASSWORD ${client.escapeLiteral(backupPassword)}`;
     await client.query(exists.rowCount ? `ALTER ROLE ${role} WITH ${options}` : `CREATE ROLE ${role} WITH ${options}`);
     await client.query(`GRANT pg_read_all_data TO ${role}`);
     await client.query(`GRANT CONNECT ON DATABASE ${db} TO ${role}`);
     await client.query(`GRANT CONNECT ON DATABASE keycloak TO ${role}`);
     // Transactions longues autorisées (gros dumps), mais jamais d'écriture.
     await client.query(`ALTER ROLE ${role} SET default_transaction_read_only = on`);
+  }
+
+  // Réplique en lecture (facultatif) : réplication seulement (aucune connexion à
+  // une base) ; emplacement dédié, pour que le principal garde les journaux
+  // tant que la réplique ne les a pas reçus.
+  const replicaPassword = process.env.REPLICA_DB_PASSWORD;
+  if (replicaPassword) {
+    if (replicaPassword.length < 16) throw new Error("REPLICA_DB_PASSWORD : 16 caractères minimum.");
+    const role = client.escapeIdentifier("snowfall_replica");
+    const exists = await client.query("SELECT 1 FROM pg_roles WHERE rolname = 'snowfall_replica'");
+    const options = `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE REPLICATION NOBYPASSRLS PASSWORD ${client.escapeLiteral(replicaPassword)}`;
+    await client.query(exists.rowCount ? `ALTER ROLE ${role} WITH ${options}` : `CREATE ROLE ${role} WITH ${options}`);
+    const slot = await client.query("SELECT 1 FROM pg_replication_slots WHERE slot_name = 'snowfall_replica'");
+    if (!slot.rowCount) await client.query("SELECT pg_create_physical_replication_slot('snowfall_replica')");
   }
 
   // Supervision (facultatif) : statistiques seulement (pg_monitor), aucune

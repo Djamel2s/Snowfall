@@ -16,8 +16,13 @@
 
 /* Logos monochromes (currentColor = noir dans une <img>) passés en blanc. */
 .provider-logo { display: block; flex-shrink: 0; }
+/* Logos monochromes (noirs) : éclaircis sur fond sombre. */
 .provider-logo-openai,
 .provider-logo-anthropic,
+.provider-logo-groq,
+.provider-logo-xai,
+.provider-logo-openrouter,
+.provider-logo-scaleway,
 .provider-logo-local,
 .provider-logo-custom { filter: invert(1) brightness(.92); }
 
@@ -83,7 +88,8 @@
   animation: studio-halo 6s ease-in-out infinite;
 }
 
-.studio-stage .agent-avatar {
+.studio-stage .agent-avatar,
+.studio-stage .emblem {
   position: relative;
   animation: studio-float 4.5s ease-in-out infinite;
 }
@@ -484,15 +490,32 @@
   pointer-events: none;
 }
 
+/* Fenêtre fixe dont le bas est le bord du composer : le bonhomme en sort par le
+   bas, de DERRIÈRE la saisie, jusqu'au buste (84 px visibles sur 120). Coupé
+   par le BAS seulement (clip-path) : antennes, couronne et oreilles peuvent
+   dépasser en haut et sur les côtés, même quand il se lève ou penche la tête. */
 .composer-peek-window {
-  height: 110px;
-  overflow: hidden;
-  animation: composer-peek-in .7s cubic-bezier(.2, .9, .25, 1.15) .15s both;
+  box-sizing: border-box;
+  height: 98px;
+  padding-top: 14px;
+  overflow: visible;
+  clip-path: inset(-80px -60px 0 -60px);
+}
+
+/* C'est le bonhomme qui monte, pas la fenêtre (propriété « top » : indépendante
+   du balancement et du soulèvement au survol). */
+.composer-peek-window > * {
+  position: relative;
+  top: 0;
+  animation: composer-peek-in .7s cubic-bezier(.2, .9, .25, 1.15) .15s backwards;
 }
 
 .composer-peek-window .agent-avatar {
   display: block;
-  animation: composer-peek-bob 4.5s ease-in-out 1s infinite;
+  /* Montée (top) puis balancement (transform) : deux propriétés, pas de conflit. */
+  animation:
+    composer-peek-in .7s cubic-bezier(.2, .9, .25, 1.15) .15s backwards,
+    composer-peek-bob 4.5s ease-in-out 1s infinite;
 }
 
 .composer-peek-halo {
@@ -512,8 +535,10 @@
 .composer-peek .alien-eyes { animation: alien-blink 4.2s infinite; }
 .composer-peek .alien-ufo { animation: alien-ufo 3s ease-in-out infinite; }
 
+/* Valeur d'arrivée explicite : vers « auto », le navigateur sauterait d'un coup à mi-chemin. */
 @keyframes composer-peek-in {
-  from { opacity: 0; transform: translateY(46px); }
+  from { top: 98px; }
+  to { top: 0; }
 }
 
 @keyframes composer-peek-bob {
@@ -551,7 +576,7 @@
 .composer-peek-model .composer-peek-button {
   display: flex;
   width: 44px;
-  height: 110px;
+  height: 98px;
   margin-left: 14px;
   align-items: flex-end;
   justify-content: center;
@@ -833,13 +858,55 @@
   .agent-avatar img { animation: none; }
 }
 
+/* ---- Choix automatique (« ? ») ------------------------------------------- */
+
+/* Le « ? » : un bonhomme transparent, point d'interrogation sur la tête. */
+.auto-ghost { position: relative; display: inline-block; flex-shrink: 0; }
+.auto-ghost .agent-avatar { display: block; }
+/* Seul le corps est transparent : le « ? » (dans la tête, il suit ses mouvements) reste vif. */
+.auto-ghost .alien > :not(.alien-head),
+.auto-ghost .alien-head > :not(.auto-ghost-mark) { opacity: .55; }
+.auto-ghost-mark {
+  fill: #f4f9ff;
+  filter: drop-shadow(0 0 4px rgba(142, 201, 255, .7));
+}
+.auto-ghost-small .auto-ghost-mark { filter: drop-shadow(0 0 2px rgba(142, 201, 255, .8)); }
+.composer-peek-window .auto-ghost .auto-ghost-mark { animation: auto-ghost-pulse 2.4s ease-in-out infinite; }
+
+/* Le rouleau : chaque cran arrive du haut, comme une boîte à objets qui tourne. */
+.auto-reel { position: relative; display: block; width: 120px; height: 120px; }
+.auto-reel-item { display: block; animation: auto-reel-in 70ms linear; }
+.auto-reel-model { display: flex; width: 120px; height: 120px; padding-top: 18px; box-sizing: border-box; justify-content: center; }
+.auto-reel-locked .auto-reel-item { animation: auto-reel-lock .5s cubic-bezier(.2, .9, .25, 1.4); }
+.composer-peek-spinning .composer-peek-halo { animation: auto-halo .35s ease-in-out infinite alternate; }
+
+@keyframes auto-reel-in {
+  from { opacity: .35; transform: translateY(-22px); }
+}
+@keyframes auto-reel-lock {
+  0% { transform: scale(1); filter: brightness(1); }
+  35% { transform: scale(1.14); filter: brightness(1.7) drop-shadow(0 0 12px rgba(142, 201, 255, .9)); }
+  100% { transform: scale(1); filter: brightness(1); }
+}
+@keyframes auto-halo {
+  to { opacity: .45; transform: translateX(-50%) scale(1.25); }
+}
+@keyframes auto-ghost-pulse {
+  50% { opacity: .55; }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .auto-reel-item,
+  .auto-reel-locked .auto-reel-item,
+  .composer-peek-spinning .composer-peek-halo,
+  .composer-peek-window .auto-ghost .auto-ghost-mark,
   .agent-studio,
   .studio-halo,
   .studio-stage .agent-avatar,
   .welcome-agent .agent-avatar,
   .welcome-agent-hero,
   .composer-peek-window,
+  .composer-peek-window > *,
   .composer-peek-window .agent-avatar,
   .composer-peek-halo,
   .composer-peek .alien-head,
@@ -927,10 +994,16 @@
 
 .user-avatar-logo { display: block; width: 20px; height: 20px; object-fit: contain; }
 
+/* Modèle : son logo seul, sans cadre, à la taille du flocon (boîte de 42 px, dessin d'environ 36). */
+.message-model-logo { display: grid; width: 42px; height: 42px; margin-top: 6px; place-items: center; }
+.message-model-logo .provider-logo { display: block; width: 36px; height: 36px; object-fit: contain; }
+
 @media (max-width: 640px) {
   .messages { --message-rail: 46px; }
   .message-badge { width: 29px; height: 29px; }
   .message-user-logo { width: 32px; height: 32px; margin-top: 3px; }
+  .message-model-logo { width: 32px; height: 32px; margin-top: 3px; }
+  .message-model-logo .provider-logo { width: 28px; height: 28px; }
   /* zoom 32/42 : réduit aussi la marge (4 px → 3 px), comme le logo. */
   .message-avatar-image .agent-avatar { zoom: .762; margin-top: 4px; }
 }
@@ -1277,7 +1350,3 @@
 @media (max-width: 640px) { .agent-graph-hint { display: none; } }
 
 /* ---- Sélecteur compact de l'en-tête (conversation commencée) ------------- */
-.responder-chip { position: relative; min-width: 0; }
-.responder-chip-button { max-width: 100%; padding: 4px 8px; border: 0; border-radius: 9px; background: transparent; font: inherit; cursor: pointer; }
-.responder-chip-button:hover, .responder-chip-button[aria-expanded="true"] { background: rgba(255, 255, 255, .06); }
-.responder-chip .responder-popover { top: calc(100% + 8px); bottom: auto; left: 0; max-width: calc(100vw - 32px); }

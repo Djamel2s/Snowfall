@@ -15,6 +15,11 @@ export type Agent = AgentProfile & ModelSelection & {
   access?: "view" | "edit";
   /** Compétences confiées à l'agent (identifiants). */
   skills: string[];
+  /**
+   * Agent de passage d'un workflow seulement (jamais enregistré) : fonctionnalités
+   * de connecteur permises, les autres outils approuvés du serveur sont retirés.
+   */
+  mcpOnly?: readonly string[];
 };
 
 /** tools absent : lecture seule (defaultAgentTools) ; mcpServers absent : aucun. */

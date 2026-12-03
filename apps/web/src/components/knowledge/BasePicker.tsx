@@ -4,7 +4,7 @@ import { api, ApiError, type Agent, type KnowledgeOwnerKind, type LibraryBase, t
 import { libraryLabel } from '../../lib/library'
 import { useI18n } from '../../lib/i18n'
 import { EntityIcon } from '../ui/EntityIcon'
-import { InlineEdit, ListEmpty, ListRow, ListRows, ListSection, RowAction, SectionAction } from '../ui/List'
+import { InlineEdit, ListEmpty, ListRow, ListRows, ListSection, RowMenu, SectionAction } from '../ui/List'
 
 type Props = {
   kind: KnowledgeOwnerKind
@@ -141,23 +141,14 @@ export default function BasePicker({ kind, ownerId, draft, onDraftChange, agents
               label={t('library.openBase', { name: label(base) })}
               onClick={onOpenBase ? () => onOpenBase(base.id) : undefined}
               actions={
-                <>
-                  {onOpenBase && (
-                    <RowAction label={t('library.openBase', { name: label(base) })} onClick={() => onOpenBase(base.id)}>
-                      <ExternalLink size={12} />
-                    </RowAction>
-                  )}
-                  {canManage && index > 0 && (
-                    <RowAction label={t('library.moveUp', { name: label(base) })} onClick={() => void save([base.id, ...ids.filter((id) => id !== base.id)])}>
-                      <ArrowUp size={12} />
-                    </RowAction>
-                  )}
-                  {canManage && (
-                    <RowAction label={t('library.detach', { name: label(base) })} onClick={() => void save(ids.filter((id) => id !== base.id))}>
-                      <X size={12} />
-                    </RowAction>
-                  )}
-                </>
+                <RowMenu
+                  label={t('menu.more', { name: label(base) })}
+                  items={[
+                    onOpenBase && { label: t('library.open'), icon: <ExternalLink size={14} />, onSelect: () => onOpenBase(base.id) },
+                    canManage && index > 0 && { label: t('library.moveUpShort'), icon: <ArrowUp size={14} />, onSelect: () => void save([base.id, ...ids.filter((id) => id !== base.id)]) },
+                    canManage && { label: t('library.detachShort'), icon: <X size={14} />, onSelect: () => void save(ids.filter((id) => id !== base.id)) },
+                  ]}
+                />
               }
             />
           ))}

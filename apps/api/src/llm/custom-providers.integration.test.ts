@@ -38,7 +38,7 @@ describe("Fournisseurs personnalisés : PostgreSQL", { skip: !appUrl || !ownerUr
 
   it("servi à son organisation seulement ; clé chiffrée en base ; RLS", async () => {
     const id = await store.create(a, { name: "Routeur", baseUrl: URL_A, apiKey: "sk-router-secret-9876" });
-    assert.deepEqual(await store.endpoints(a), [{ id, name: "Routeur", baseUrl: URL_A, apiKey: "sk-router-secret-9876" }]);
+    assert.deepEqual(await store.endpoints(a), [{ id, name: "Routeur", kind: "custom", baseUrl: URL_A, apiKey: "sk-router-secret-9876" }]);
     assert.deepEqual((await store.list(a)).map((item) => [item.name, item.hint]), [["Routeur", "9876"]]);
     assert.deepEqual(await store.endpoints(e), []);
     const raw = await owner.query("SELECT api_key FROM organization_model_providers WHERE id = $1", [id]);
@@ -47,12 +47,39 @@ describe("Fournisseurs personnalisés : PostgreSQL", { skip: !appUrl || !ownerUr
     const peek = await withTenant(pool, e, (client) => client.query("SELECT 1 FROM organization_model_providers WHERE organization_id = $1", [org]));
     assert.equal(peek.rowCount, 0);
     assert.equal(await store.remove(e, id), false);
+    // Photo : chiffrée en base, lue par son organisation ; une autre ne peut pas la poser.
+    const photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==";
+    assert.equal(await store.setIcon(e, id, photo), false);
+    assert.equal(await store.setIcon(a, id, photo), true);
+    assert.equal((await store.list(a))[0]?.icon, photo);
+    // Nom : modifiable par son organisation seulement.
+    assert.equal(await store.rename(e, id, "Piraté"), false);
+    assert.equal(await store.rename(a, id, "Routeur interne"), true);
+    assert.equal((await store.list(a))[0]?.name, "Routeur interne");
+    const sealed = await owner.query("SELECT icon FROM organization_model_providers WHERE id = $1", [id]);
+    assert.ok(!String(sealed.rows[0]?.icon).includes("iVBORw0"));
     await assert.rejects(
       withTenant(pool, e, (client) =>
         client.query("INSERT INTO organization_model_providers (organization_id, name, base_url) VALUES ($1, 'x', 'https://evil.example.com')", [org]),
       ),
       /row-level security/,
     );
+  });
+
+  it("serveur local : type gardé, HTTP accepté pour lui seul ; type inconnu refusé", async () => {
+    const id = await store.create(a, { name: "Ollama", kind: "local", baseUrl: "http://localhost:11434/v1" });
+    assert.deepEqual((await store.endpoints(a)).find((item) => item.id === id), { id, name: "Ollama", kind: "local", baseUrl: "http://localhost:11434/v1", apiKey: undefined });
+    assert.equal((await store.list(a)).find((item) => item.id === id)?.kind, "local");
+    // Repasser un serveur HTTP en « service en ligne » : refusé par la base.
+    await assert.rejects(
+      withTenant(owner, a, (client) => client.query("UPDATE organization_model_providers SET kind = 'custom' WHERE id = $1", [id])),
+      /organization_model_providers_url_check/,
+    );
+    await assert.rejects(
+      withTenant(owner, a, (client) => client.query("UPDATE organization_model_providers SET kind = 'intranet' WHERE id = $1", [id])),
+      /organization_model_providers_kind_check/,
+    );
+    assert.equal(await store.remove(a, id), true);
   });
 
   it("adresse changée en base pour détourner la clé : la clé ne se déchiffre plus", async () => {

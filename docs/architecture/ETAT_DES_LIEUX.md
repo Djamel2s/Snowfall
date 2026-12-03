@@ -5,6 +5,352 @@
 Les sections 1, 4 et 5 ci-dessous décrivent l'état **au 17 octobre** ; elles sont
 gardées telles quelles pour l'historique. Depuis :
 
+- **29 novembre (suite) — Tâches, connaissances et prompts plus visuels** :
+  une tâche montre l'avatar de sa cible et, en pastille, son déclencheur
+  (`TaskEmblem`) ; une base de connaissances garde son livre (ou sa photo) et
+  porte les visages des agents qui s'en servent ; un prompt est une bulle où
+  l'on voit ses premières lignes (un trait par mot, variables en couleur ;
+  pastille : variables à remplir ; texte au survol), une
+  compétence un écusson (initiales, ruban de version, cadenas si
+  confidentielle) ; grille ou liste, comme les agents, et aperçu en grand
+  dans leur formulaire (il suit la saisie ; couleur tirée du nom) (`ui/Emblems.tsx`,
+  `lib/emblem.ts`). Testé : `emblem.test.ts`, e2e `schedules`, `icons`,
+  `library`, `prompts`, `skills`.
+- **29 novembre — Emblème des workflows : constellation** : une étoile par
+  étape, reliées en zigzag, sur une pastille (couleur ; rond, carré ou
+  hexagone) ; tracé calculé à partir des étapes (`lib/constellation.ts`). Le
+  flocon est gardé (`SnowflakeEmblem.tsx`) pour une autre entité. Testé :
+  `constellation.test.ts`, `engine.test.ts`, e2e `workflows.spec.ts`.
+- **28 novembre (suite) — Plafond de tokens par membre** : 30 millions de
+  tokens par mois pour chaque membre (défaut), renouvelés le 1er (période UTC,
+  sans tâche) ; réglable ou illimité dans Coûts ; le membre voit « Mes tokens »
+  dans Consommation. Migration `member_token_limit`. Testé : `routes.test.ts`,
+  `workspace.integration.test.ts`, e2e `costs.spec.ts`.
+- **28 novembre (suite) — Modèles et fonctionnalités dans les workflows et les
+  tâches** : la liste « Agent ou modèle » propose aussi les modèles d'IA (une
+  étape ou une tâche sans agent, sans outil) ; une étape « connecteur » vise UNE
+  fonctionnalité, et le serveur ne donne que celle-là (`mcpOnly`). Migration
+  `schedule_model_target` (contrainte de cible d'une tâche). Testé :
+  `workflows.routes.test.ts`, `workflows.integration.test.ts`, e2e
+  `workflows.spec.ts` et `schedules.spec.ts`.
+- **28 novembre (suite) — Fonctionnalités d'un connecteur** : la fiche d'un
+  connecteur prêt liste chaque fonctionnalité approuvée (nom lisible,
+  description approuvée bornée à 300 caractères, « Lecture » ou « Écriture ·
+  ton accord »), avec une recherche au-delà de 6 (`ConnectorFeatures.tsx`,
+  `routes/mcp.ts` `view()`). Testé : `mcp.test.ts`, e2e `connectors.spec.ts`.
+- **28 novembre (suite) — Workflows réglés comme des agents** : studio dans la
+  barre latérale (flocon, étapes, exécutions), schéma seul en grand à droite
+  (clic sur un bloc = son étape à gauche) ; panneau en grille ou en liste ;
+  carte des workflows (agent survolé allumé partout où il sert) ; emblème
+  « flocon » personnalisable (couleur, branches, symbole ; une branche allumée
+  par étape), gardé dans la définition chiffrée. Fiche 51 mise à jour.
+- **28 novembre — Workflows, et tâches qui les automatisent** :
+  - Workflows (sous les Agents) : une suite d'étapes, un agent ou un outil
+    seul ; éditeur visuel façon n8n (déclencheur, blocs reliés, « + » sur les
+    liaisons, état de chaque étape) ; catalogue de 5 modèles qui installent
+    leurs agents. Fiche 51.
+  - Exécution : chaque étape est un message par la route habituelle, dans une
+    conversation dédiée ; « qui répond » porté par un jeton interne (agent de
+    l'étape, ou agent de passage n'ayant que l'outil). Attente d'accord, reprise,
+    arrêt ; avancement conditionnel en base (`workflows/engine.ts`).
+  - Tâches : un agent OU un workflow ; déclencheurs heure, document, à la main,
+    appel d'une application (adresse secrète, empreinte seule gardée, contenu
+    marqué et réponse exposée). Schéma de chaque tâche dans la liste (vue liste
+    par défaut).
+  - Base : `workflows`, `workflow_runs` (RLS imposée, chiffrées, clés
+    étrangères composites), tâches étendues, fonction `snowfall_task_hook_lookup`.
+    **À appliquer : `npm run db:migrate` (2 migrations).**
+  - Tests : moteur 11, routes 5, PostgreSQL 5, interface 3 (unitaires) et
+    3 parcours d'écran ; mutations attrapées (8) ; modèle de menaces § 3.4
+    novovicies.
+- **27 novembre (soir) — Mode code : croiser deux connecteurs, mesuré** :
+  - Cas `clients-or-critiques-*` (CRM × Jira, réponse attendue calculée à
+    partir des données ; garde contre un cas trivial dans les tests du banc).
+  - Mesure (gemini-3.5-flash-lite, vrai bac à sable, 3 essais) : en direct
+    3/3 mais 32 000 à 128 000 jetons ; Mode code 0/3. La règle de deux refuse
+    au programme le second connecteur (fuite possible du premier vers lui) ;
+    en direct, les deux appels partent au même tour, avant toute lecture.
+    Limite réelle, pas un bogue.
+  - **Corrigé le soir même** : `parallel()` (appels groupés, jugés sur
+    l'exposition d'avant le groupe ; bac à sable et API verrouillent chacun
+    le groupe) et mémoire des lectures identiques d'une réponse (rien ne
+    sort, contenu toujours marqué). Mesure : jointure juste 3/3, 24 000 à
+    32 000 jetons, 6 à 8 s. Image du bac à sable reconstruite, conteneur de
+    dev recréé ; 41 attaques bloquées ; 8 mutations attrapées.
+- **27 novembre (soir) — coût de chaque réponse, outils compris** :
+  - Appels d'outils comptés dans `meteredTool`, au même endroit que la
+    dépense du mois (sous-agents et Mode code compris) ; compteur dans
+    `run.progress.toolCalls`, donc gardé à la reprise après une validation.
+  - Gardé avec la réponse (`usage.tools` : appels et euros, `toolCost`) ;
+    total affiché = jetons + outils, détail au survol ; total et dernier tour
+    du cercle de contexte aussi. Clé personnelle : outils toujours aux frais
+    de l'organisation. Limite : jetons des sous-agents hors du coût affiché.
+  - Tests : calcul, réponse complète, appel refusé par quota non compté,
+    reprise après pause ; 3 mutations attrapées ; écran (`usage.spec.ts`).
+- **27 novembre (soir) — découverte progressive des outils, mesurée** :
+  - `agent/discovery.ts` : les outils des connecteurs décrits par une ligne
+    dans `load_tools`, chargés à la demande ; exécution inchangée (accord,
+    règle de deux, quotas). 8 tests dont l'écriture appelée sans chargement,
+    4 mutations attrapées. Étape « Préparation des outils » dans l'activité.
+  - Banc : plusieurs connecteurs réalistes (`evals/connector-fixtures.ts`,
+    24 outils) ; cas `ticket-statut-*` et `compte-client-*`.
+  - Mesure (gemini-3.5-flash-lite, 3 essais) : −22 à −27 % de jetons, même
+    justesse, mais **0 jeton servi par le cache** contre 8 000 sur 13 700
+    sans elle (la liste d'outils change en cours de réponse) et un tour de
+    plus. **Pas activée** (option `discovery: true` du runner) ; fiche 50 § 1 bis.
+- **27 novembre (fin) — tests d’écran fiables, trois défauts réels** :
+  - **Studio d’agent** : avant la réponse du serveur, il supposait tous les
+    outils permis et montrait un instant des sections interdites (« Son
+    équipe »). Les outils permis sont maintenant « inconnus » jusqu’à la
+    réponse ; si elle échoue, tout est proposé et le serveur filtre à
+    l’enregistrement. Deux tests, vérifiés par mutation.
+  - **Formules `$…$`** : un texte piégé de milliers de « $ » prenait 2 s
+    (chaque « $ » relisait les suivants). Le prochain « $ » fermant est
+    calculé une fois : 34 ms. Mêmes règles (Pandoc), trois cas ajoutés.
+  - **Échecs au hasard des tests d’écran** : leurs requêtes échouaient en
+    `net::ERR_NETWORK_CHANGED` (Windows signale un changement de réseau, les
+    cartes virtuelles Hyper-V, WSL, VMware ; le navigateur annule tout, même
+    vers 127.0.0.1). Un second essai en local, comme en CI ; un test sauvé
+    par lui reste compté « flaky ».
+- **27 novembre — Mode code mesuré, dépense de chaque membre** :
+  - **Mesure réelle** (gemini-3.5-flash-lite, vrai bac à sable, 3 essais) :
+    compter 160 tickets d'un connecteur coûte ≈ 35 000 jetons en appels
+    directs et ≈ 11 500 avec le Mode code (−67 %, 7 s au lieu de 12), même
+    justesse (3/3). Sur une petite base, le Mode code n'est pas utilisé et sa
+    description coûte ≈ +11 % : c'est une option par agent. Cas
+    `tickets-critiques-*` et `recap-huit-regles-*` ; le banc parle au canal
+    du bac à sable jetable (`scripts/eval-sandbox.ts`).
+  - **Trois défauts trouvés par la mesure**, corrigés : le programme recevait
+    le résultat emballé pour le modèle (balises, marquage), donc illisible en
+    JSON. Il reçoit maintenant le texte brut (`raw`), et sa sortie est marquée
+    si ce brut vient d'un inconnu. La règle de deux du Mode code refusait de
+    relire le connecteur déjà lu : une seule fonction, `needsConsent`, sert
+    désormais aux deux chemins. Enfin, la consigne demande un aperçu d'un
+    résultat de forme inconnue, jamais le tout.
+  - **Image du bac à sable reconstruite** (canal du Mode code) et conteneur de
+    dev recréé ; 36 attaques bloquées sur le conteneur réel.
+  - **Membres et accès** : sous chaque adresse, la dépense du mois face au
+    budget du membre (même barre et mêmes seuils que sa jauge), et un seul
+    chiffre : les euros, sinon les jetons, détail au survol, « * » si un
+    modèle n'a pas de tarif. Ce sont des totaux seulement : le détail par jour
+    et par agent reste à la personne (RLS de `usage_daily`).
+- **26 novembre (fin) — Mode code, consommation visible, fenêtre de contexte** :
+  - **Mode code** (capacité d'agent `code_mode`, exige « Exécuter du code ») :
+    l'agent écrit un programme Python qui enchaîne ses outils de lecture ;
+    seul ce que le programme affiche revient au modèle. Le bac à sable reste
+    sans réseau : chaque appel passe par un tube propre à l'exécution, puis
+    par l'API qui l'exécute avec ses contrôles (quotas, garde contre les
+    injections, règle de deux appel par appel). Écritures, code imbriqué,
+    sous-agents et images restent des appels directs. 20 appels, 180 s.
+    Éprouvé sur le vrai conteneur (36 attaques bloquées dont 8 sur le canal),
+    tests de l'API avec mutation. Mesuré le 27 novembre (ci-dessus).
+  - **Consommation** : au-dessus du profil, « Consommation » (au style de
+    « Historique ») avec un graphique à droite, la barre (orange à 80 %,
+    rouge au budget, montant au survol), puis un trait court. Le graphique
+    ouvre « Ma consommation » : le mois face au budget, les 30 derniers
+    jours, par agent, par modèle et par outil (euros au tarif du moment).
+    Nouvelle table `usage_daily` (au jour près, par modèle et par agent ;
+    RLS par personne, même un administrateur ne la lit pas), migration
+    `20261126212248_usage_daily`. La consommation d'avant cette migration
+    n'y figure pas (le mois reste juste : il vient de `token_usage`). Budget par
+    défaut des membres, et budget propre d'une personne fixé par un
+    administrateur (Membres et accès : défaut, montant, illimité), table
+    `member_budgets` sous RLS imposée, audité. Migration
+    `20261126195215_member_budgets` (les deux migrations du jour : `npm run db:migrate`).
+  - **Coût de chaque réponse** à côté de son heure : jetons et euros au tarif
+    du moment (« ta clé » pour une clé personnelle, « sans tarif » sinon),
+    gardés chiffrés avec la réponse.
+  - **Fenêtre de contexte, comme LibreChat** : un anneau au-dessus du bouton
+    d'envoi, hors de la saisie ; ce que le modèle reçoit (consignes, outils,
+    résumé, messages) face à SA fenêtre (`llm/context-windows.ts`, valeurs
+    indicatives par modèle). Clic : répartition en couleurs, dernier tour,
+    total de la conversation (jetons, coût), et « Compacter » (résumé des
+    anciens échanges à la demande, mêmes plafonds qu'une réponse).
+  - Limites : le coût par réponse compte les jetons du modèle, pas les
+    outils ; consignes et outils sont estimés (4 caractères ≈ 1 jeton) ; la
+    fenêtre d'un modèle inconnu est celle, prudente, de son fournisseur.
+    Fiche 50.
+- **26 novembre (suite) — espace « Tâches », grilles sans débordement** :
+  - Dates des messages : un séparateur à chaque nouveau jour (« Aujourd'hui »,
+    « Hier », « vendredi 20 novembre », l'année si ce n'est pas l'année en
+    cours) et l'heure de chaque message dans sa barre d'actions, la date
+    complète au survol. Le jour suit le fuseau du lecteur
+    (`lib/message-time.ts`, tests unitaires et e2e en heure de Paris).
+  - Les tâches planifiées quittent le panneau des agents pour leur espace,
+    sous Projets (`TasksPanel`, `useSchedules`) : liste, « Voir le résultat »
+    (la conversation de la tâche), « ⋯ » lancer / pause / reprendre /
+    supprimer, « + Nouvelle tâche » au format des créations (agent choisi
+    dans une liste). « Planifier » d'un agent ouvre cet espace.
+  - Au format des autres panneaux : « Nouvelle tâche », la recherche, « Mes
+    tâches » en grille ou en liste, puis un catalogue de tâches prêtes à
+    l'emploi (brief du matin, point du lundi, veille de la semaine, bilan du
+    vendredi, résumé des nouveaux documents) qui pré-remplit le formulaire ;
+    on choisit l'agent (celui qui lit une base pour « document ajouté »).
+    La demande de notifications devient une icône cloche dans l'en-tête.
+  - Nouveau résultat : interrogation toutes les 60 s ; « Nouveau » et une
+    pastille sur l'icône tant que le résultat n'est pas vu (préférence de ce
+    navigateur) ; notification du navigateur si acceptée (nom et état
+    seulement). Limites : « vu » propre au navigateur, rien si l'application
+    est fermée (Web Push ou e-mail à faire), pas encore de modification
+    d'une tâche. Fiche 49.
+  - Grilles : le bouton « ⋯ » gardait la marge intérieure par défaut du
+    navigateur ; son icône sortait de la tuile et, sur la dernière colonne,
+    du panneau (barre de défilement horizontale). Corrigé pour tous les « ⋯ »
+    ; un test e2e vérifie l'absence de débordement (il échoue avec l'ancien
+    CSS : 2 px).
+- **26 novembre — choix automatique réparé, menus « ⋯ », studio d'agent réordonné** :
+  - Le « ? » répondait parfois « Snowfall » en renvoyant la question : sans
+    modèle par défaut réglé, l'aiguilleur tournait sur le modèle « echo » de
+    développement, ne choisissait personne, et la conversation partait sans
+    répondeur. Désormais, un généraliste de repli (le modèle par défaut s'il est
+    permis, sinon le premier modèle autorisé) sert d'aiguilleur et de réponse
+    quand rien n'est reconnu dans une nouvelle conversation
+    (`agent/auto-pick.ts`, `fallbackModel`). Fiche 48.
+  - Toutes les actions d'une ligne, d'une tuile ou d'une fiche passent par un
+    menu « ⋯ » commun (`RowMenu`, `components/ui/List.tsx`), comme pour une
+    conversation : photo, renommer, épingler, partager, déplacer, supprimer
+    (second clic pour confirmer). Les icônes appareil photo, crayon et poubelle
+    disparaissent des listes, des tuiles et des en-têtes de fiche (agent,
+    projet, base, connecteur, fournisseur).
+    Le menu s'ouvre au premier plan (rendu au niveau de la page, jamais coupé
+    par le panneau), à droite du bouton, à gauche s'il n'y a pas la place. Il
+    est complet : ouvrir (ou nouvelle conversation, utiliser le prompt),
+    modifier, renommer, photo, supprimer — selon les droits ; un élément en
+    lecture seule garde « Ouvrir ». Tuiles de « Mes connecteurs » et « Mes
+    fournisseurs » comprises.
+  - « Modifier » ouvre le formulaire de création, pré-rempli, enregistré d'un
+    clic (rien n'est envoyé avant, seulement ce qui a changé) : base (photo,
+    nom, fichiers, confidentialité, partage), projet (photo, nom, bases),
+    connecteur et fournisseur ajouté (photo, nom ; nouvelles routes
+    `PUT …/name`, administrateur, journalisées), prompt et compétence (le
+    partage y entre, comme pour un agent). Plus de « Choisir / Retirer la
+    photo », « Renommer », « Accès » ni « Confidentiel » éparpillés dans les
+    menus.
+  - Projets : une section « Épinglés » en tête, comme les conversations
+    (préférence de ce navigateur, `usePinned`).
+  - Connecteurs : « Mes connecteurs » en grande grille (photo et nom, comme les
+    agents ; l'état en pastille), au-dessus du catalogue.
+  - Modèles : « Mes fournisseurs » (ceux qui servent déjà et ceux ajoutés)
+    au-dessus du « Catalogue ». Un fournisseur ajouté reçoit une photo, comme un
+    connecteur (colonne chiffrée, migration `model_provider_icon`).
+  - Studio d'agent : connecteurs en logos qu'on allume d'un clic (comme le
+    fournisseur), équipe ajoutée avec « + » (comme les bases), puis, dans
+    l'ordre : compétences, bases de connaissances, ce que l'agent sait faire.
+  - Tests : API 726/726 (dont intégration, migration appliquée sur une base
+    jetable) ; web 59 ; e2e 265 réussis, 0 échec (3 nouveaux : projets
+    épinglés, suppression d'un agent depuis « ⋯ », équipe avec « + »).
+- **25 novembre — « + Nouveau … » comme le studio d'agent** : projets, modèles,
+  connecteurs, prompts, compétences et bases de connaissances se créent à la
+  place de la liste, dans un studio au style du créateur d'agent (retour,
+  grande photo sur son halo, nom en grand, sections ; `components/ui/Studio.tsx`).
+  Un essai en fenêtres modales a été écarté (jugé moins beau). Complétés à la
+  création : projet (photo, bases rattachées comme pour un agent), base (photo,
+  premiers fichiers, confidentialité), connecteur (photo ; types en trois mots),
+  compétence (« Écrire » ou « Importer un .zip », fichiers dès la création),
+  prompt (exemples en indication). Modifier un prompt ou une compétence ouvre
+  le même studio ; Échap revient à la liste. Une fois la ressource créée, un
+  échec sur la suite (photo, fichier) ne bloque plus (un nouvel essai ferait un
+  doublon) : il est signalé dans le panneau. Tests : 2 e2e nouveaux (projet,
+  base ; Échap ne crée rien), 8 mis à jour.
+- **25 novembre — 12 fournisseurs de plus, serveurs locaux depuis l'interface,
+  page Modèles plus rapide** : Groq, DeepSeek, xAI, OpenRouter, Together,
+  Fireworks, Cerebras, DeepInfra, Hugging Face, SambaNova, Moonshot (Kimi) et
+  Scaleway (`llm/presets.ts`) : une clé suffit, comme Mistral ; adresse fixée
+  dans le code, clé vérifiée avant d'être gardée (OpenRouter et Hugging Face :
+  sur une adresse qui exige la clé, leur liste de modèles étant publique).
+  Fermés d'office dans une nouvelle organisation ; un membre ne voit que les
+  fournisseurs autorisés. Écartés pour l'instant : OVHcloud, Z.ai, Qwen (pas de
+  liste de modèles à l'adresse compatible OpenAI), NVIDIA (liste publique sans
+  vérification de clé). Serveurs locaux (Ollama, LM Studio, vLLM, llama.cpp,
+  LocalAI, Jan) ajoutés par un administrateur : seulement vers un hôte de
+  `LOCAL_LLM_ALLOWED_HOSTS` (anti-SSRF ; localhost en développement, aucun en
+  production), revérifié à chaque appel ; modèles publiés sous « local » (donc
+  utilisés pour les données sensibles). Lenteur de la page Modèles : elle
+  interrogeait TOUS les fournisseurs pour compter les modèles personnalisés, et
+  un fournisseur injoignable était réessayé 3 fois à chaque ouverture ; désormais
+  seuls les serveurs de l'organisation sont listés, un seul essai de 5 s, échec
+  mémorisé une minute. Migration `model_providers_presets_local` (contraintes
+  de fournisseurs, colonne `kind`). Tests : 7 préréglés, 2 listes, 8 serveurs
+  locaux (dont adresses internes refusées), intégration PostgreSQL (125 OK),
+  2 e2e ; 3 mutations attrapées. Logos officiels sans fond : fournisseurs
+  (Lobe Icons, MIT, fichiers relus dans `assets/providers` ; Scaleway : Simple
+  Icons) et connecteurs (Simple Icons à la couleur de la marque, couleur du
+  texte si elle est trop sombre ; Microsoft, AWS, Exa : Lobe Icons). Sans logo
+  disponible (Slack, Canva, monday.com…) : l'initiale, sans vignette. Thème
+  clair : les logos noirs ne sont plus inversés (ils devenaient invisibles).
+- **25 novembre — choix automatique de l'agent ou du modèle (« ? »)** : en tête
+  du sélecteur, un bonhomme transparent au point d'interrogation. Activé, chaque
+  message passe d'abord par `POST /conversations/:id/pick` (module
+  `agent/auto-pick.ts`) : le modèle « rapide » du routage (sinon celui par
+  défaut) reçoit la question et une liste NUMÉROTÉE des agents de l'organisation
+  et des modèles permis, et répond un numéro. Le numéro est vérifié côté serveur :
+  impossible de choisir hors liste. Réponse illisible, panne, donnée sensible ou
+  base confidentielle : aucun appel au modèle, repli lexical (l'agent qui partage
+  le plus de termes avec la question, sinon on garde l'actuel). La route ne fait
+  que proposer : le client enregistre le choix sur la conversation par le PATCH
+  habituel (mêmes contrôles qu'un choix manuel), puis envoie. Pendant l'appel,
+  les agents et modèles défilent dans la fenêtre du bonhomme, ralentissent, se
+  verrouillent sur le choix ; mouvement réduit : pose directe. Le mode auto est
+  gardé dans le navigateur (par conversation) ; choisir un agent à la main le
+  coupe. **Actif par défaut** dans toute nouvelle conversation (sauf lancée
+  depuis un agent précis) ; l'ancien « dernier choix retenu » est retiré. Sur
+  téléphone, le bonhomme s'efface quand une fiche de citation est ouverte (elle
+  prend sa place au-dessus de la saisie). Coût : un petit appel au modèle par
+  message (consommation comptée).
+  Tests : 9 unitaires (dont injection dans les instructions d'un agent), 4 de
+  route (choix hors liste, donnée sensible sans appel, lecteur 403, autre
+  utilisateur 404), 2 e2e (`auto-pick.spec.ts`, 24 sur 24 en répétition sous
+  charge) ; 3 mutations attrapées.
+
+- **24 novembre — nouveau logo, conversations de projet isolées** : le logo
+  spirale est remplacé par un flocon (source `apps/web/public/logo.svg`, rendu
+  en `logo.png` 512 px, même PNG et `favicon.ico` sur la page de connexion
+  Keycloak). Il est dessiné dans le bleu de référence (#0099FF, 204°) : la
+  recoloration par organisation reste juste. Le reflet est un seul dégradé posé
+  sur la forme (masque), sans taches aux croisements. Images inutilisées du
+  modèle Vite supprimées. La barre du haut affiche projet / titre ; le panneau
+  « Conversations » ne montre plus les conversations d'un projet (test e2e
+  `topbar.spec.ts`, mutation vérifiée).
+
+- **24 novembre — recherche web : même question, réponses opposées** : « qui est
+  Djamel Nafisse » → « rien trouvé » puis le bon profil. Cause : des moteurs
+  muets (refus passager) et UN résultat hors sujet (page sur le prénom) ; comme
+  ce n'était pas « zéro », pas de seconde tentative, et le modèle concluait.
+  Corrigé : la pertinence est jugée AVANT de décider (moins de 3 résultats utiles
+  + moteurs muets → seconde tentative, résultats fusionnés) ; une requête qui
+  n'est qu'un nom exige chaque partie du nom ; résultats maigres avec moteurs
+  muets → le modèle est prévenu que c'est partiel. Tests du cas réel, 4 mutations
+  attrapées. Au passage : un test de fidélité dépendait de la date (échec les 4,
+  12, 24 du mois) ; date fixée dans le test.
+
+- **22 novembre — maquettes « mieux que Figma »** : quatre briques.
+  (1) **Systèmes de design** : Material 3, iOS, Fluent 2 et DSFR recréés dans le
+  kit (couleurs, formes, typographie ; aucun logo ni police chargés), choisis par
+  le modèle (`data-system`) et changeables dans la barre de la maquette.
+  (2) **Modifier un élément** : on le choisit dans l'aperçu, « Modifier dans le
+  chat » ; le modèle ne réécrit que lui (`prototype-edit`) et la page recompose
+  la maquette complète (adresse de l'élément + empreinte de la maquette).
+  (3) **Bibliothèque de composants de l'organisation** (`design_components`,
+  chiffrée, RLS) : enregistrer un élément sous un nom ; le modèle reçoit les noms
+  et les réutilise (`data-component`), le kit insère le HTML enregistré, nettoyé.
+  (4) **Plan** : tous les écrans côte à côte, reliés par leurs liens. Aussi :
+  barre latérale sans `.layout` et balises inventées gérées (« ce n'est pas un
+  ordinateur »). Migration à appliquer : `npm run db:migrate`. Fiche 45.
+
+- **20 novembre — exploitation prouvée (lot 5)** : journal d'audit chaîné
+  (falsification et suppression détectées, `audit:verify`, contrôle nocturne,
+  alerte) ; journaux PostgreSQL chiffrés et archivés (restauration à la minute,
+  RPO 5 min) et réplique ; TLS 1.3 entre tous les services internes ; instantané
+  du KMS ; exercice de reprise complet en CI (40 s de restauration mesurées) ;
+  banc de charge : 15 questions/s par instance (goulot : le fil de Node).
+  Les exercices ont trouvé quatre défauts de production, corrigés (RUNBOOK
+  §§ 50-55, PREUVES). Liste de sortie par organisation : non retenue (chaque
+  organisation ne joint déjà que ses propres adresses ; le proxy reste commun).
+
+- **20 novembre — fiabilité** : recherche web, moteurs muets distingués de
+  « aucun résultat » (seconde tentative, puis « indisponible » pour l'agent) ;
+  préchauffage de la suite e2e (Vite compilait pendant les premiers tests, et
+  rechargeait la page en découvrant une dépendance).
 - **20 novembre — carte des agents** : les outils et connecteurs gravitent
   autour de CHAQUE agent (satellites, sans trait) ; seuls les liens d'équipe sont
   dessinés. Agents ramenés vers le centre (ils sortaient de la fenêtre : avec les
@@ -116,7 +462,11 @@ gardées telles quelles pour l'historique. Depuis :
   plus effacée par la conservation (la tâche disparaissait avec elle) ; le
   Pilotage ne compte plus les tâches planifiées ni l'API publique comme une
   activité ; interrupteurs du thème clair. Assistant général remesuré :
-  18/18. Restent à remesurer : commercial, RH, analyste. Feuille de route : section 10.
+  18/18. Feuille de route : section 10.
+  Remesurés le 22 novembre (gemini-3.5-flash-lite, 3 essais) : commercial
+  13/13 ; analyste 19/20 (le raté était le correcteur : « médian » refusé,
+  corrigé) ; RH 22/23 → 15/15 après correction de la consigne (l'agent ne
+  cherchait pas les contacts internes pour une situation personnelle).
 
 - **30 octobre — Administration › Sécurité** : journal d'audit consultable
   (filtres, pages, détail, export CSV) et durée de conservation des
@@ -184,10 +534,12 @@ gardées telles quelles pour l'historique. Depuis :
 3. AIPD finalisée et signée, registre des traitements, DPA signés avec les
    fournisseurs d'IA, durées de conservation fixées.
 4. Preuves d'exploitation : supervision, réponse à incident, restauration testée.
+   Contrôle avant mise en production prêt (`npm run prod:preflight`,
+   RUNBOOK § 56) : à passer au vert sur le vrai serveur.
 5. Souveraineté : hébergeur qualifié (SecNumCloud ; HDS pour la santé),
    fournisseurs européens ou locaux seulement si l'on vise la souveraineté.
-6. Évaluation des agents à relancer (quota du fournisseur épuisé lors des
-   derniers changements).
+6. Évaluation des agents : commercial, RH et analyste remesurés le 22 novembre
+   (voir plus bas) ; à refaire avec un modèle payant avant l'ouverture.
 
 > Pause volontaire après les phases 1 et 2 du cadrage
 > ([CADRAGE_HARNESS.md](CADRAGE_HARNESS.md)) : ce qui est fait, les écarts avec

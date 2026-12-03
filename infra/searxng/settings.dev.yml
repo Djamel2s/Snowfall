@@ -53,6 +53,9 @@ server:
 outgoing:
   request_timeout: 5.0
   max_request_timeout: 10.0
+  # Une nouvelle tentative par moteur : un refus passager (« too many requests »)
+  # n'élimine plus aussitôt un moteur de la recherche.
+  retries: 1
 
 ui:
   static_use_hash: true

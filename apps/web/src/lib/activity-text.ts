@@ -31,6 +31,8 @@ export function stepSentence(step: AgentStep, t: Translate, consulted: Map<numbe
       return t('activity.skill')
     case 'memory':
       return t('activity.memory')
+    case 'prepare':
+      return t('activity.prepareTools')
     default:
       return t('activity.tool', { name: step.name.replace(/_/g, ' ') })
   }
@@ -39,7 +41,8 @@ export function stepSentence(step: AgentStep, t: Translate, consulted: Map<numbe
 /** Détail sous la phrase : titre de la page lue, ou requête d'une action. */
 export function stepDetail(step: AgentStep) {
   const kind = stepKind(step.name)
-  if (kind === 'search' || kind === 'knowledge' || kind === 'delegate') return null
+  // « prepare » : noms techniques des outils chargés, sans intérêt pour la personne.
+  if (kind === 'search' || kind === 'knowledge' || kind === 'delegate' || kind === 'prepare') return null
   return step.summary ?? null
 }
 

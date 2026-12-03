@@ -1,0 +1,2 @@
+ALTER TABLE "organization_settings" ADD COLUMN "member_token_limit" bigint DEFAULT 30000000;--> statement-breakpoint
+ALTER TABLE "organization_settings" ADD CONSTRAINT "organization_settings_member_token_limit_check" CHECK ("member_token_limit" IS NULL OR "member_token_limit" > 0);

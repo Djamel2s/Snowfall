@@ -38,6 +38,7 @@ const ICONS: Record<StepKind, LucideIcon> = {
   image: ImagePlus,
   skill: GraduationCap,
   memory: Sparkles,
+  prepare: Wrench,
   tool: Wrench,
 }
 

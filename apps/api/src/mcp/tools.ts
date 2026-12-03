@@ -142,6 +142,9 @@ export async function mcpToolsFor(
                   events.called(server, approved.name, result.isError ? "failure" : "success");
                   return {
                     content: `<mcp_result server="${attribute(server.name)}" tool="${attribute(approved.name)}"${result.isError ? ' error="true"' : ""}>\n${neutralize(result.text)}\n</mcp_result>`,
+                    // Mode code : le programme lit le JSON tel quel ; sa sortie sera marquée.
+                    raw: result.text.slice(0, MAX_RESULT_CHARS),
+                    rawUntrusted: true,
                     summary: approved.title ?? approved.name,
                   };
                 } catch (error) {

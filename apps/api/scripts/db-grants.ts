@@ -31,15 +31,20 @@ const privileges: Record<string, string[]> = {
   // Mise à jour limitée à « Continuer » : texte (chiffré) et drapeau « inachevée ».
   messages: ["SELECT", "INSERT", "DELETE", "UPDATE (content, incomplete)"],
   sessions: ["SELECT", "INSERT", "UPDATE", "DELETE"],
-  audit_events: ["INSERT"],
+  // Écriture seule ; numéro et empreinte relus pour les transmettre au SIEM (chaîne d'intégrité).
+  audit_events: ["INSERT", "SELECT (seq, hash)"],
   organization_settings: ["SELECT", "INSERT", "UPDATE"],
   token_usage: ["SELECT", "INSERT", "UPDATE"],
   tool_usage: ["SELECT", "INSERT", "UPDATE"],
+  // Ma consommation au jour près (par modèle et par agent) : la personne seule (RLS).
+  usage_daily: ["SELECT", "INSERT", "UPDATE"],
   message_feedback: ["SELECT", "INSERT", "UPDATE", "DELETE"],
   conversation_shares: ["SELECT", "INSERT", "DELETE"],
   // Mise à jour : contenu seulement (un éditeur autorisé ne change jamais l'auteur).
   prompts: ["SELECT", "INSERT", "UPDATE (name, content, updated_at)", "DELETE"],
   member_groups: ["SELECT", "INSERT", "UPDATE (name)", "DELETE"],
+  // Composants de maquette : jamais modifiés par l'application (la rotation des clés rechiffre en place).
+  design_components: ["SELECT", "INSERT", "UPDATE (name, html)", "DELETE"],
   member_group_members: ["SELECT", "INSERT", "DELETE"],
   resource_grants: ["SELECT", "INSERT", "DELETE"],
   // Compétences : l'auteur n'est jamais modifiable ; fichiers et versions en ajout (rechiffrés en place par la rotation).
@@ -81,6 +86,10 @@ const privileges: Record<string, string[]> = {
   decision_examples: ["SELECT", "INSERT", "DELETE"],
   decision_models: ["SELECT", "INSERT", "UPDATE (status, activated_at)"],
   agent_schedules: ["SELECT", "INSERT", "UPDATE", "DELETE"],
+  // Workflows : l'auteur n'est jamais modifiable (la rotation des clés rechiffre en place).
+  workflows: ["SELECT", "INSERT", "UPDATE (name_enc, definition_enc, updated_at)", "DELETE"],
+  // Exécutions : seul l'avancement change (et le rechiffrement de la rotation).
+  workflow_runs: ["SELECT", "INSERT", "UPDATE (step, status, error, updated_at, definition_enc, input_enc)", "DELETE"],
   // Clés d'API : jamais effacées (audit) ; seuls la révocation et le dernier usage changent.
   api_keys: ["SELECT", "INSERT", "UPDATE (last_used_at, revoked_at)"],
   // api_key_index : aucun droit, lue seulement via snowfall_api_key_lookup().
@@ -90,6 +99,8 @@ const privileges: Record<string, string[]> = {
   organization_branding: ["SELECT", "INSERT", "UPDATE (logo, logo_type, color, version, updated_by, updated_at)"],
   // Conservation : lue par les membres, modifiée par les administrateurs (RLS).
   organization_retention: ["SELECT", "INSERT", "UPDATE (conversation_days, updated_by, updated_at)"],
+  // Budget d'une personne : lu par elle et les administrateurs, écrit par les administrateurs (RLS).
+  member_budgets: ["SELECT", "INSERT", "UPDATE (budget_cents, updated_by, updated_at)", "DELETE"],
   // conversation_activity : aucun droit, lue seulement via snowfall_retention_expired().
 };
 
@@ -111,6 +122,7 @@ const functions = [
   "snowfall_audit_log(timestamptz, uuid, integer, text[], boolean)",
   "snowfall_claim_schedules(interval, integer)",
   "snowfall_api_key_lookup(text)",
+  "snowfall_task_hook_lookup(text)",
   // Contrôles de droits appelés par la RLS (SECURITY INVOKER : la RLS s'applique dedans).
   "snowfall_is_admin()",
   "snowfall_access(text, uuid)",

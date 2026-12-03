@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { fakeAgent, mockApi } from './mock-api'
+import { fakeAgent, menuAction, mockApi } from './mock-api'
 
 // Parcours : droits fins — partager un prompt ou un agent avec une personne, un
 // groupe ou toute l'organisation, en lecture ou en modification ; groupes gérés
@@ -18,14 +18,19 @@ test('prompt : partagé à une collègue en modification', async ({ page }, info
   await openSidebar(page)
   await page.getByRole('button', { name: 'Prompts', exact: true }).first().click()
   await page.getByRole('button', { name: 'Nouveau prompt' }).click()
-  await page.getByLabel('Nom', { exact: true }).fill('Traduction')
-  await page.getByLabel('Texte du prompt').fill('Traduis en {{langue}}')
-  await page.getByRole('button', { name: 'Enregistrer' }).click()
+  // Fenêtre de création.
+  const dialog = page.getByRole('form', { name: 'Nouveau prompt' })
+  await dialog.getByLabel('Nom', { exact: true }).fill('Traduction')
+  await dialog.getByLabel('Texte du prompt').fill('Traduis en {{langue}}')
+  await dialog.getByRole('button', { name: 'Créer' }).click()
 
-  // Un prompt reçu (pas à moi) ne se partage pas.
-  await expect(page.getByRole('button', { name: 'Partager Résumé' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Partager Traduction' }).click()
-  const panel = page.getByRole('region', { name: 'Accès à Traduction' })
+  // Un prompt reçu (pas à moi) s'utilise, mais ne se modifie ni ne se partage.
+  await page.getByRole('button', { name: "Plus d'actions : Résumé" }).click()
+  await expect(page.getByRole('menu', { name: "Plus d'actions : Résumé" }).getByRole('menuitem')).toHaveText(['Utiliser ce prompt'])
+  await page.keyboard.press('Escape')
+  // Comme un agent : le partage est dans « Modifier ».
+  await menuAction(page, 'Traduction', 'Modifier')
+  const panel = page.getByRole('form', { name: 'Modifier le prompt' }).getByRole('region', { name: 'Accès à Traduction' })
   await expect(panel.getByText('Privé : vous seul y avez accès.')).toBeVisible()
   await panel.getByRole('combobox', { name: 'Partager avec…' }).selectOption({ label: 'sami@polaris.example' })
   await panel.getByRole('radiogroup', { name: 'Droit de sami@polaris.example' }).getByRole('radio', { name: 'Modification' }).click()
@@ -41,7 +46,7 @@ test('agent : partagé à toute l’organisation depuis son studio', async ({ pa
   await page.goto('/')
   await openSidebar(page)
   await page.getByRole('button', { name: 'Agents', exact: true }).first().click()
-  await page.getByRole('button', { name: 'Modifier Juriste' }).click()
+  await menuAction(page, 'Juriste', 'Modifier')
   const panel = page.getByRole('region', { name: 'Accès à Juriste' })
   await panel.getByRole('combobox', { name: 'Partager avec…' }).selectOption({ label: 'Toute l’organisation'.replace('’', "'") })
   await panel.getByRole('button', { name: 'Enregistrer l’accès' }).click()

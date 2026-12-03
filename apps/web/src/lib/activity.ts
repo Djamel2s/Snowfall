@@ -4,7 +4,7 @@ import { hostOf } from './link-trust'
 // Activité d'une réponse : ce que l'agent fait (en direct) ou a fait (gardé avec
 // la réponse). Fonctions pures, sans React : testées à part.
 
-export type StepKind = 'search' | 'read' | 'knowledge' | 'save' | 'code' | 'mcp' | 'delegate' | 'image' | 'skill' | 'memory' | 'tool'
+export type StepKind = 'search' | 'read' | 'knowledge' | 'save' | 'code' | 'mcp' | 'delegate' | 'image' | 'skill' | 'memory' | 'prepare' | 'tool'
 
 export function stepKind(name: string): StepKind {
   if (name === 'web_search') return 'search'
@@ -16,6 +16,8 @@ export function stepKind(name: string): StepKind {
   if (name === 'generate_image') return 'image'
   if (name === 'use_skill' || name === 'read_skill_file') return 'skill'
   if (name === 'remember') return 'memory'
+  // Découverte progressive : l'agent charge la description d'outils de connecteur.
+  if (name === 'load_tools') return 'prepare'
   if (name.startsWith('mcp_')) return 'mcp'
   return 'tool'
 }
@@ -79,7 +81,7 @@ export function activityCounts(steps: AgentStep[]) {
     if (kind === 'search') counts.searches++
     else if (kind === 'read') counts.reads++
     else if (kind === 'knowledge') counts.documents++
-    else if (kind !== 'delegate') counts.actions++
+    else if (kind !== 'delegate' && kind !== 'prepare') counts.actions++
     if (step.agent) counts.agents.add(step.agent)
   }
   return counts

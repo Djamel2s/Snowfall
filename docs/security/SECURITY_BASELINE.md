@@ -435,6 +435,44 @@ adversarial code reviews whose findings were all fixed and covered by tests
 - The Keycloak login page keeps the Snowfall logo: it is shown before the
   organization is known.
 
+### Proven operations: audit integrity, PITR, internal TLS, KMS backup, capacity (2026-11-20)
+
+- Audit log hash chain: a BEFORE INSERT trigger (SECURITY DEFINER, row lock on
+  the single-row `audit_chain_head`) assigns each event a sequence number, the
+  previous hash and its own SHA-256 over a canonical JSON array of all columns.
+  The application role cannot set these values, read event details, or update
+  anything. `npm run audit:verify` reports tampered, broken or truncated links;
+  the backup service re-checks every night and logs the head hash off-database
+  (Loki/SIEM), which is the anchor against a full rewrite by a superuser. Purge
+  removes a prefix by sequence number only.
+- PostgreSQL: WAL encrypted with age on the database host before archiving
+  (`archive_timeout` 60 s), shipped off-site every 5 minutes (RPO 5 min),
+  nightly encrypted physical base backup plus the logical dump; hot-standby
+  read-only replica over a dedicated replication role and slot; `pg_hba` allows
+  `hostssl` only, on the backend subnet.
+- Internal TLS: private CA (EC P-256), one certificate per service, TLS 1.3 only
+  (nginx, Prometheus and Keycloak to the API, API to PostgreSQL, replica, ClamAV,
+  SearXNG, TEI). Services without native TLS bind to 127.0.0.1 behind an nginx
+  stream sidecar sharing their network namespace. The CA key is kept offline.
+- KMS backup: nightly OpenBao raft snapshot through a dedicated AppRole limited
+  to reading the snapshot (15-minute CIDR-bound token, revoked after use),
+  encrypted with age; restore exercised on a destroyed and rebuilt KMS.
+- Full disaster recovery exercise in CI (`scripts/dr-drill.sh`, report kept 90
+  days). Image scanning (Trivy) of first-party images is blocking; third-party
+  images are scanned and reported.
+- Capacity: one API instance sustains about 15 questions/s through the public
+  API with p95 under 500 ms (fake 200 ms model); beyond that the Node event
+  loop saturates. Measured on a development workstation; to be re-measured on
+  the production host. The global per-IP limit override (`RATE_LIMIT_MAX`) is
+  refused in production.
+- Defects found by the exercises and fixed: unreadable `/etc/postgresql`
+  (BuildKit `COPY --chmod`), OpenBao storage on a path missing from the image,
+  OpenBao certificate without an IP SAN, startup schema check blind to tables
+  the application role has no privilege on (`information_schema`).
+- Not done (decision): per-organization egress allowlist. Each organization only
+  reaches addresses entered by its own administrators and links on its own
+  domains; the egress proxy allowlist stays platform-wide.
+
 ### Document preview, web search integrity (2026-11-20)
 
 - Generated documents (Word, PowerPoint, Excel, PDF) are previewed as PNG
@@ -446,6 +484,38 @@ adversarial code reviews whose findings were all fixed and covered by tests
   attribute values, which come from outside) before analysis.
 - Web results that contain none of the query terms are discarded before being
   numbered as sources.
+
+### Code mode, visible usage, conversation context (2026-11-26)
+
+- Code mode (agent capability `code_mode`, requires the code interpreter): the
+  agent writes a Python program that chains its READ tools. The sandbox stays
+  network-less: each call goes through a per-run pipe to the sandbox server,
+  which only relays names on the per-run allowlist (max 50 calls, 256 KiB per
+  call line), then to the API, which re-validates and executes it with the
+  same guards as a direct call (quotas, budgets, injection marking). Write
+  tools, nested code, sub-agents and image generation are never callable from
+  a program. The rule of two is enforced per call inside the program: once it
+  has read untrusted content and internal data, outbound calls are refused.
+  Replies are accepted only for a call actually requested, once, by run id.
+  Proven against the real container (`scripts/sandbox-attack.sh`, 36 checks).
+- Per-member budget: `member_budgets` (forced RLS: the member and
+  administrators read, administrators write), `PUT|DELETE
+  /organization/members/:id/budget` (administrators, audited
+  `organization.member_budget`). It overrides the default member budget (0 €,
+  an amount, or unlimited) for responses and every metered tool call.
+- Each answer keeps its token counts and its cost at the current price in its
+  (encrypted) activity, with an estimate of what the model received (system
+  instructions, tool schemas); the member sees their monthly spend as a thin
+  bar above their name (amount on hover; amber at 80 %, red at the budget).
+- `GET /me/usage`: the member's own usage (30 days, and this month by model,
+  agent and tool, in euros). Backed by `usage_daily` (forced owner RLS: the
+  person only, administrators included out); no content, agent ids only, names
+  resolved with the member's own agent visibility.
+- `GET /conversations/:id/context` (owner only: what the model receives —
+  instructions, tools, summary, messages — against the model's context
+  window, last turn and conversation totals) and `POST
+  /conversations/:id/compact` (owner only, same rate limit, quotas and budgets
+  as a message, audited `conversation.compacted` with `manual: true`).
 
 ### Model provider API keys (2026-11-20)
 
@@ -472,6 +542,45 @@ adversarial code reviews whose findings were all fixed and covered by tests
   provider and address; address and key hint shown to administrators only;
   20 per organization; billed to the organization; never treated as local for
   confidential data.
+- Preset providers (2026-11-25): Groq, DeepSeek, xAI, OpenRouter, Together,
+  Fireworks, Cerebras, DeepInfra, Hugging Face, SambaNova, Moonshot, Scaleway
+  are served like Mistral/OpenAI by an organization or personal key. Their
+  endpoint is fixed in code (`llm/presets.ts`): neither users, the database nor
+  the platform configuration can redirect a key. A key is kept only if the
+  provider accepts it; where the model list is public (OpenRouter, Hugging
+  Face) the key is checked on an endpoint that requires it. Closed by default
+  for new organizations (an administrator opens them); members only see the
+  providers their organization allows. Database CHECK constraints list them.
+- Local servers added from the UI (2026-11-25): Ollama, LM Studio, vLLM,
+  llama.cpp… run on private addresses, so an arbitrary address would turn the
+  API into an internal network probe (SSRF). Only hosts listed by the platform
+  operator in `LOCAL_LLM_ALLOWED_HOSTS` are accepted (default: localhost in
+  development, none in production, which disables the feature), at creation
+  AND before every call, redirects refused; refusals audited. Their models are
+  published under `local` (used for confidential data, not pseudonymized),
+  administrators only, `local` must be allowed by the organization, HTTP
+  accepted for this kind only (DB constraint). Behind the egress proxy, the
+  allowed hosts must be listed in `NO_PROXY`.
+- Custom provider photo (2026-11-26): administrators only; same validation as
+  connector and project photos (PNG, JPEG or WebP data URL, magic bytes
+  checked, 60 kB max, re-encoded in the browser first, which strips EXIF/GPS);
+  stored encrypted with an AAD bound to organization and provider; audited
+  (`model_provider.icon`, set/removed, never the image). Members see it, like
+  the provider name.
+- Renaming a connector or a custom model provider (2026-11-26):
+  `PUT /organization/mcp-servers/:id/name` and
+  `PUT /organization/model-providers/:id/name`. Administrators only (members
+  get 403), 1 to 60 characters after trimming, scoped to the organization
+  (another organization gets 404; the store's `WHERE organization_id` and RLS
+  are both tested). Audited as `mcp.server_rename` and `model_provider.rename`.
+- Automatic responder (« ? »): when nothing matches in a new conversation, a
+  general-purpose fallback model is chosen among the models the organization
+  allows (the default model if allowed, else the first one), so a message is
+  never sent without a responder. The fallback must be one of the candidates;
+  the router model is that same allowed model, never the development echo model.
+- Model lists: a failed listing (provider down, key refused) is remembered
+  for one minute and listed once, without retries (5 s max), so a provider
+  that does not answer no longer delays every page.
 
 ### Prototypes, document fidelity, provider stream integrity (2026-11-19)
 

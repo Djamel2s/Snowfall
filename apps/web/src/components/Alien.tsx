@@ -1,6 +1,6 @@
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import type { AlienAvatar } from '../lib/api'
-import { alienPalette } from '../lib/alien'
+import { alienPalette, type Tone } from '../lib/alien'
 
 // Petit alien façon figurine vinyle. Calques nommés (alien-head, alien-eyes,
 // alien-arm-*, alien-body, alien-legs) animables séparément en CSS.
@@ -151,15 +151,21 @@ export default function Alien({
   size = 40,
   mood = 'idle',
   full = false,
+  tone: toneOverride,
+  mark,
 }: {
   avatar: AlienAvatar
   size?: number
   mood?: AlienMood
   /** Force le corps entier, même en petite taille. */
   full?: boolean
+  /** Teinte hors palette (le « ? » gris du choix automatique). */
+  tone?: Tone
+  /** Dessin posé sur le visage, qui suit les mouvements de la tête (le « ? »). */
+  mark?: ReactNode
 }) {
   const id = useId().replace(/:/g, '')
-  const tone = alienPalette[avatar.color]
+  const tone = toneOverride ?? alienPalette[avatar.color]
   // Petites tailles (listes) : cadrage sur la tête pour garder les yeux lisibles.
   const viewBox = size < 56 && !full ? '12 -3 76 76' : '-2 -4 104 104'
   const limb = { fill: 'none', strokeLinecap: 'round' as const }
@@ -167,11 +173,19 @@ export default function Alien({
   return (
     <svg width={size} height={size} viewBox={viewBox} aria-hidden="true" className={`alien alien-${mood}`} style={{ color: tone.base }}>
       <defs>
-        <radialGradient id={`skin-${id}`} cx=".36" cy=".28" r=".8">
-          <stop offset="0" stopColor={tone.light} />
-          <stop offset=".45" stopColor={tone.base} />
-          <stop offset="1" stopColor={tone.shade} />
-        </radialGradient>
+        {tone.iridescent ? (
+          <linearGradient id={`skin-${id}`} x1="0" y1="0" x2="1" y2="1">
+            {tone.iridescent.map((color, index, all) => (
+              <stop key={color} offset={index / (all.length - 1)} stopColor={color} />
+            ))}
+          </linearGradient>
+        ) : (
+          <radialGradient id={`skin-${id}`} cx=".36" cy=".28" r=".8">
+            <stop offset="0" stopColor={tone.light} />
+            <stop offset=".45" stopColor={tone.base} />
+            <stop offset="1" stopColor={tone.shade} />
+          </radialGradient>
+        )}
         <linearGradient id={`eye-${id}`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#07050b" />
           <stop offset=".7" stopColor="#1d1320" />
@@ -235,6 +249,7 @@ export default function Alien({
         {/* Bouche cachée au repos, visible seulement quand l'alien « parle ». */}
         <ellipse className="alien-mouth" cx="50" cy="53.5" rx="2.6" ry="1.9" fill="#1a1220" />
         <FrontAccessory accessory={avatar.accessory} />
+        {mark}
       </g>
       {avatar.accessory === 'ufo' && <Ufo />}
     </svg>

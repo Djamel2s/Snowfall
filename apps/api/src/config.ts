@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import type { VaultAuthSettings } from "./crypto/vault.js";
-import type { ModelSelection, ProviderId } from "./llm/types.js";
+import { presetProviderIds, type ModelSelection, type ProviderId } from "./llm/types.js";
 import { assertSocketInProduction } from "./security/local-endpoint.js";
 
 const envSchema = z.object({
@@ -26,6 +26,10 @@ const envSchema = z.object({
   LOCAL_LLM_API_KEY: z.string().optional(),
   // Le modèle local sait appeler des outils (Ollama, vLLM avec un modèle compatible).
   LOCAL_LLM_TOOLS: z.enum(["true", "false"]).default("false"),
+  // Serveurs locaux ajoutés depuis l'interface (Ollama, LM Studio, vLLM…) : seuls ces
+  // hôtes sont acceptés (« hôte » ou « hôte:port », séparés par des virgules).
+  // Absent : localhost en développement, aucun en production (fonction coupée).
+  LOCAL_LLM_ALLOWED_HOSTS: z.string().max(2_000).optional(),
   // Boucle d'agent : aller-retour modèle ↔ outils au maximum par réponse.
   AGENT_MAX_STEPS: z.coerce.number().int().min(1).max(20).default(6),
   // Plafonds par réponse : tokens (toutes étapes) et durée d'exécution active (hors pauses de validation).
@@ -34,7 +38,7 @@ const envSchema = z.object({
   // "fournisseur:modèle" des conversations sans agent, ex. "mistral:mistral-small-latest".
   LLM_DEFAULT_MODEL: z
     .string()
-    .regex(/^(mistral|openai|anthropic|google|local):[\w.:\/-]{1,120}$/)
+    .regex(new RegExp(String.raw`^(mistral|openai|anthropic|google|local|${presetProviderIds.join("|")}):[\w.:\/-]{1,120}$`))
     .optional()
     .or(z.literal("")),
   // Inclut le raisonnement des modèles qui « réfléchissent » avant de répondre.
@@ -91,6 +95,13 @@ const envSchema = z.object({
   ANTIVIRUS: z.enum(["clamav", "off"]).optional(),
   CLAMAV_HOST: z.string().regex(/^[\w.-]{1,253}$/).default("clamav"),
   CLAMAV_PORT: z.coerce.number().int().min(1).max(65_535).default(3310),
+  // ClamAV derrière son mandataire TLS (production) : connexion chiffrée, certificat vérifié.
+  CLAMAV_TLS: z.enum(["true", "false"]).default("false"),
+  // TLS de l'API elle-même (production : nginx, Keycloak et Prometheus lui parlent en TLS 1.3).
+  TLS_CERT_FILE: z.string().optional(),
+  // Limite par adresse et par minute : seulement pour un banc de charge (refusée en production).
+  RATE_LIMIT_MAX: z.coerce.number().int().positive().optional(),
+  TLS_KEY_FILE: z.string().optional(),
   ANTIVIRUS_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(300_000).default(60_000),
   // Proxy de sortie (Squid) pour l'import de liens ; les SDK des fournisseurs
   // passent par HTTPS_PROXY (NODE_USE_ENV_PROXY=1).
@@ -147,6 +158,8 @@ export type AppConfig = {
     localBaseUrl: string | undefined;
     localApiKey: string | undefined;
     localTools: boolean;
+    /** Hôtes autorisés pour les serveurs locaux ajoutés depuis l'interface (vide : coupé). */
+    localAllowedHosts: string[];
     agentMaxSteps: number;
     agentMaxTokens: number;
     agentMaxSeconds: number;
@@ -169,7 +182,10 @@ export type AppConfig = {
     stdout: boolean;
     siem: { url: string; token: string | undefined; format: "json" | "splunk-hec" } | undefined;
   };
-  antivirus: { host: string; port: number; timeoutMs: number } | undefined;
+  antivirus: { host: string; port: number; timeoutMs: number; tls: boolean } | undefined;
+  /** Certificat de l'API (TLS 1.3) ; absent : HTTP (développement). */
+  tls: { certFile: string; keyFile: string } | undefined;
+  rateLimitMax: number | undefined;
   egressProxy: string | undefined;
   metrics: { host: string; port: number; token: string | undefined } | undefined;
   tracing: { baseUrl: string; publicKey: string; secretKey: string; content: "masked" | "none"; retentionDays: number } | undefined;
@@ -303,6 +319,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       "LLM_DEFAULT_MODEL (ou MISTRAL_API_KEY) est obligatoire en production : le modèle echo est réservé au développement.",
     );
   }
+  if (production && e.RATE_LIMIT_MAX) {
+    throw new Error("RATE_LIMIT_MAX sert au banc de charge : refusé en production.");
+  }
   if (production && !e.OIDC_ISSUER.startsWith("https://")) {
     throw new Error("OIDC_ISSUER doit être en HTTPS en production.");
   }
@@ -345,6 +364,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       localBaseUrl: e.LOCAL_LLM_BASE_URL || undefined,
       localApiKey: e.LOCAL_LLM_API_KEY || undefined,
       localTools: e.LOCAL_LLM_TOOLS === "true",
+      localAllowedHosts: localAllowedHosts(e.LOCAL_LLM_ALLOWED_HOSTS, production),
       agentMaxSteps: e.AGENT_MAX_STEPS,
       agentMaxTokens: e.AGENT_MAX_TOKENS,
       agentMaxSeconds: e.AGENT_MAX_SECONDS,
@@ -362,8 +382,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     },
     antivirus:
       (e.ANTIVIRUS ?? (production ? "clamav" : "off")) === "clamav"
-        ? { host: e.CLAMAV_HOST, port: e.CLAMAV_PORT, timeoutMs: e.ANTIVIRUS_TIMEOUT_MS }
+        ? { host: e.CLAMAV_HOST, port: e.CLAMAV_PORT, timeoutMs: e.ANTIVIRUS_TIMEOUT_MS, tls: e.CLAMAV_TLS === "true" }
         : undefined,
+    tls: e.TLS_CERT_FILE && e.TLS_KEY_FILE ? { certFile: e.TLS_CERT_FILE, keyFile: e.TLS_KEY_FILE } : undefined,
+    rateLimitMax: e.RATE_LIMIT_MAX,
     egressProxy: e.EGRESS_PROXY_URL || undefined,
     // METRICS_PORT=0 désactive l'exposition.
     metrics: e.METRICS_PORT ? { host: e.METRICS_HOST, port: e.METRICS_PORT, token: e.METRICS_TOKEN || undefined } : undefined,
@@ -407,4 +429,22 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         : undefined,
     },
   };
+}
+
+/**
+ * Liste blanche des serveurs locaux ajoutés depuis l'interface. Une adresse privée
+ * tapée par un administrateur ferait du serveur une sonde du réseau interne (SSRF) :
+ * seuls les hôtes choisis par l'exploitant de la plateforme sont acceptés.
+ */
+export function localAllowedHosts(raw: string | undefined, production: boolean): string[] {
+  // Absente ou vide (le .env.example la laisse vide) : la valeur par défaut.
+  if (raw === undefined || !raw.trim()) return production ? [] : ["localhost", "127.0.0.1", "host.docker.internal"];
+  const hosts = raw
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+  for (const host of hosts) {
+    if (!/^[a-z0-9.-]{1,253}(:\d{1,5})?$/.test(host)) throw new Error(`LOCAL_LLM_ALLOWED_HOSTS : hôte invalide « ${host} ».`);
+  }
+  return hosts;
 }

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { fakeAgent, mockApi } from './mock-api'
+import { fakeAgent, menuAction, mockApi } from './mock-api'
 
 // Parcours : connecteurs dans la barre latérale. Une liste, une fiche par
 // connecteur, une action principale à la fois : ajouter → se connecter →
@@ -56,7 +56,8 @@ test('administrateur : Notion du catalogue → connexion → retour sur sa fiche
 
   // Retour à la liste : la puce dit où il en est.
   await card.getByRole('button', { name: 'Connecteurs', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Ouvrir Notion' })).toContainText('Prêt')
+  // Mes connecteurs : la photo et le nom en grand, l'état en pastille.
+  await expect(page.getByRole('button', { name: 'Ouvrir Notion' }).getByRole('img', { name: 'Prêt' })).toBeVisible()
   expect(api.emptyJsonBodies).toEqual([])
 })
 
@@ -110,7 +111,7 @@ test('membre : connecteurs prêts seulement, connexion depuis la fiche, pas de c
   await expect(page.getByRole('tab')).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Catalogue' })).toHaveCount(0)
   const tile = mine.getByRole('button', { name: 'Ouvrir Jira' })
-  await expect(tile).toContainText('À connecter')
+  await expect(tile.getByRole('img', { name: 'À connecter' })).toBeVisible()
   await tile.click()
 
   const card = page.getByRole('region', { name: 'Jira', exact: true })
@@ -131,9 +132,12 @@ test('compétence importée depuis un .zip : fichiers et script Python repris, a
   const api = await mockApi(page, { agents: [fakeAgent('Juriste', { mine: true })] })
   await page.goto('/')
   await openPanel(page, 'Compétences')
-  await page.getByRole('button', { name: 'Importer une compétence (.zip)' }).click()
-  const box = page.getByRole('region', { name: 'Importer une compétence (.zip)' })
-  await box.locator('input[type="file"]').setInputFiles({ name: 'note.zip', mimeType: 'application/zip', buffer: Buffer.from('PK\u0003\u0004fake') })
+  // Fenêtre « Nouvelle compétence » : onglet d'import.
+  await page.getByRole('button', { name: 'Nouvelle compétence' }).click()
+  const box = page.getByRole('form', { name: 'Nouvelle compétence' })
+  await box.getByRole('radio', { name: 'Importer un .zip' }).click()
+  await box.getByLabel('Choisir le fichier .zip').setInputFiles({ name: 'note.zip', mimeType: 'application/zip', buffer: Buffer.from('PK\u0003\u0004fake') })
+  await box.getByRole('button', { name: 'Importer', exact: true }).click()
   await expect(page.getByRole('button', { name: /note-de-synthese/ }).first()).toBeVisible()
   await expect(page.getByRole('status')).toContainText('scripts/deploy.sh (script non Python)')
   expect(api.skills[0]).toMatchObject({ name: 'note-de-synthese' })
@@ -146,7 +150,7 @@ test('compétence importée depuis un .zip : fichiers et script Python repris, a
 
   // Confiée à un agent qui ne peut pas exécuter de code : le studio prévient.
   await page.getByRole('button', { name: 'Agents', exact: true }).first().click()
-  await page.getByRole('button', { name: 'Modifier Juriste' }).click()
+  await menuAction(page, 'Juriste', 'Modifier')
   const skills = page.getByRole('group', { name: 'Compétences' })
   await skills.getByRole('switch', { name: 'note-de-synthese' }).check()
   await expect(skills).toContainText('Ses scripts ne tourneront pas')
@@ -168,4 +172,51 @@ test('catalogue : grille d’icônes par défaut, liste détaillée au choix (ga
   await openPanel(page, 'Connecteurs')
   await expect(page.getByRole('region', { name: 'Catalogue' }).locator('.list-row').first()).toBeVisible()
   void isMobile
+})
+
+test('membre : la fiche d’un connecteur prêt liste ses fonctionnalités (lecture, écriture avec accord, description)', async ({ page }, info) => {
+  const jira = {
+    id: 'mcp-jira',
+    name: 'Jira',
+    status: 'approved',
+    auth: 'token',
+    kind: 'mcp',
+    url: 'https://mcp.example/jira',
+    tools: [
+      { name: 'search_issues', title: 'Chercher des tickets', description: 'Cherche des tickets par mot-clé ou par requête JQL. ' + 'Filtre par projet, statut, priorité, assigné et dates de création ou de mise à jour. '.repeat(4) + 'FIN-DE-DESCRIPTION', access: 'read' },
+      { name: 'get_issue', title: null, description: 'Renvoie le détail d’un ticket : https://api.example.com/rest/api/3/issue/{issueIdOrKey}?expand=renderedFields', access: 'read' },
+      { name: 'create_issue', title: 'Créer un ticket', description: 'Crée un ticket dans un projet.', access: 'write' },
+    ],
+  }
+  const api = await mockApi(page, { role: 'member', platformTools: ['mcp'], orgTools: ['search_knowledge', 'mcp'], mcpServers: [jira] })
+  await page.goto('/')
+  await openPanel(page, 'Connecteurs')
+  await page.getByRole('button', { name: 'Ouvrir Jira' }).click()
+  const features = page.getByRole('region', { name: 'Fonctionnalités (3)' })
+  await expect(features.getByText('Lecture : 2 · écriture : 1')).toBeVisible()
+  const items = features.getByRole('listitem')
+  await expect(items).toHaveCount(3)
+  await expect(items.nth(0)).toContainText('Chercher des tickets')
+  await expect(items.nth(0)).toContainText('Cherche des tickets par mot-clé ou par requête JQL.')
+  // Sans titre : un nom lisible, jamais « get_issue ».
+  await expect(items.nth(1)).toContainText('Get issue')
+  // Une écriture le dit : l'accord de la personne est demandé à chaque fois.
+  await expect(items.nth(2)).toContainText('Écriture · ton accord')
+  await expect(items.nth(0)).toContainText('Lecture')
+  // Tout tient dans la largeur du panneau : rien ne déborde à droite.
+  const overflow = await page.locator('.connector-action').evaluate((node) => node.scrollWidth - node.clientWidth)
+  expect(overflow).toBeLessThanOrEqual(1)
+  // Une description longue est coupée à 3 lignes, puis se lit en entier d'un clic.
+  const long = items.nth(0).getByRole('button')
+  await expect(long).toHaveAttribute('aria-expanded', 'false')
+  const end = items.nth(0).getByText(/FIN-DE-DESCRIPTION/)
+  const clipped = await end.evaluate((node) => node.scrollHeight > node.clientHeight + 1)
+  expect(clipped).toBe(true)
+  await long.click()
+  await expect(long).toHaveAttribute('aria-expanded', 'true')
+  expect(await end.evaluate((node) => node.scrollHeight > node.clientHeight + 1)).toBe(false)
+  // Une description courte n'est pas un bouton.
+  await expect(items.nth(2).getByRole('button')).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('connecteur-fonctionnalites.png') })
+  expect(api.unknown).toEqual([])
 })

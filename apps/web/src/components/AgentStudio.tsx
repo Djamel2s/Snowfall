@@ -24,7 +24,8 @@ import ModelSelect from './ModelSelect'
 import SharePanel from './SharePanel'
 import BasePicker from './knowledge/BasePicker'
 import AgentQuality from './AgentQuality'
-import AgentCapabilities from './agent/AgentCapabilities'
+import AgentCapabilities, { AgentConnectors, AgentSkills, AgentTeam } from './agent/AgentCapabilities'
+import { RowMenu } from './ui/List'
 
 type Props = {
   agent: Agent | null
@@ -56,8 +57,11 @@ export default function AgentStudio({ agent, agents = [], notice, onClose, onSav
   const [provider, setProvider] = useState<ProviderId | null>(agent?.provider ?? null)
   const [model, setModel] = useState(agent?.model ?? '')
   const [tools, setTools] = useState<ToolId[]>(agent?.tools ?? ['search_knowledge'])
-  // Outils activés par l'organisation : l'auteur choisit parmi eux.
-  const [organizationTools, setOrganizationTools] = useState<readonly ToolId[]>(toolIds)
+  // Outils activés par l'organisation : l'auteur choisit parmi eux. Inconnus
+  // (null) tant que le serveur n'a pas répondu : on n'affiche pas une section
+  // que l'organisation interdit, même un instant.
+  const [organizationTools, setOrganizationTools] = useState<readonly ToolId[] | null>(null)
+  const allowedTools = organizationTools ?? toolIds
   // Connecteurs prêts (approuvés par l'admin), leurs logos, et ceux confiés à l'agent.
   const [mcpServers, setMcpServers] = useState<McpServer[]>([])
   const [connectorCatalog, setConnectorCatalog] = useState<CatalogConnector[]>([])
@@ -70,7 +74,6 @@ export default function AgentStudio({ agent, agents = [], notice, onClose, onSav
   // Réglages des réponses (créativité, longueur) ; non réglés : ceux du fournisseur.
   const [parameters, setParameters] = useState<AgentParameters>(agent?.parameters ?? {})
   const [saving, setSaving] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
   const [error, setError] = useState(notice ?? '')
   // Nouvel agent : bases choisies, rattachées juste après la création.
   const [draftBases, setDraftBases] = useState<string[]>([])
@@ -130,7 +133,7 @@ export default function AgentStudio({ agent, agents = [], notice, onClose, onSav
         }
       })
       // Réglages illisibles : on montre tout, le serveur filtre à l'enregistrement.
-      .catch(() => undefined)
+      .catch(() => !cancelled && setOrganizationTools(toolIds))
     return () => {
       cancelled = true
     }
@@ -165,12 +168,12 @@ export default function AgentStudio({ agent, agents = [], notice, onClose, onSav
     setSaving(true)
     setError('')
     // Connecteurs et équipe : l'outil suit les choix (au moins un connecteur, au moins un spécialiste).
-    const delegates = organizationTools.includes('delegate') && specialists.length > 0 ? agentDelegates : []
+    const delegates = allowedTools.includes('delegate') && specialists.length > 0 ? agentDelegates : []
     const chosen = [
       ...tools.filter((id) => id !== 'mcp' && id !== 'delegate'),
       ...(agentMcp.length ? (['mcp'] as const) : []),
       ...(delegates.length ? (['delegate'] as const) : []),
-    ].filter((id) => organizationTools.includes(id))
+    ].filter((id) => allowedTools.includes(id))
     try {
       const saved = await api.saveAgent(
         { name: name.trim(), avatar, instructions: instructions.trim(), provider, model, tools: chosen, mcpServers: chosen.includes('mcp') ? agentMcp : [], delegates: chosen.includes('delegate') ? delegates : [], parameters, skills: agentSkills },
@@ -196,10 +199,6 @@ export default function AgentStudio({ agent, agents = [], notice, onClose, onSav
 
   async function remove() {
     if (!agent) return
-    if (!confirmDelete) {
-      setConfirmDelete(true)
-      return
-    }
     try {
       await api.deleteAgent(agent.id)
       onDeleted(agent.id)
@@ -230,18 +229,8 @@ export default function AgentStudio({ agent, agents = [], notice, onClose, onSav
         <button type="button" className="studio-icon" aria-label={t('common.back')} title={t('common.back')} onClick={onClose}>
           <ChevronLeft size={17} />
         </button>
-        {agent?.canShare && (
-          <button
-            type="button"
-            className={`studio-icon studio-delete ${confirmDelete ? 'armed' : ''}`}
-            aria-label={confirmDelete ? t('studio.confirmDelete') : t('common.delete')}
-            title={confirmDelete ? t('common.confirm') : t('common.delete')}
-            onClick={() => void remove()}
-            onBlur={() => setConfirmDelete(false)}
-          >
-            <Trash2 size={15} />
-          </button>
-        )}
+        {/* Actions de l'agent dans « ⋯ », en haut à droite (comme une conversation). */}
+        {agent?.canShare && <RowMenu className="head-menu" label={t('menu.more', { name: agent.name })} items={[{ label: t('common.delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void remove() }]} />}
       </header>
 
       <div className="studio-stage">
@@ -327,21 +316,17 @@ export default function AgentStudio({ agent, agents = [], notice, onClose, onSav
         onChange={(event) => setInstructions(event.target.value)}
       />
 
-      <AgentCapabilities
-        organizationTools={organizationTools}
-        tools={tools}
-        onToolsChange={setTools}
-        servers={mcpServers}
-        catalog={connectorCatalog}
-        agentServers={agentMcp}
-        onServersChange={setAgentMcp}
-        specialists={specialists}
-        delegates={agentDelegates}
-        onDelegatesChange={setAgentDelegates}
-        skills={skillLibrary}
-        agentSkills={agentSkills}
-        onSkillsChange={setAgentSkills}
-      />
+      {/* Dans l'ordre : ses connecteurs, son équipe, ses compétences, ses
+          connaissances, puis ce qu'il sait faire de lui-même. */}
+      {organizationTools?.includes('mcp') && <AgentConnectors servers={mcpServers} catalog={connectorCatalog} value={agentMcp} onChange={setAgentMcp} />}
+
+      {organizationTools?.includes('delegate') && specialists.length > 0 && <AgentTeam specialists={specialists} value={agentDelegates} onChange={setAgentDelegates} />}
+
+      <AgentSkills skills={skillLibrary} value={agentSkills} onChange={setAgentSkills} canRunCode={allowedTools.includes('code_interpreter') && tools.includes('code_interpreter')} />
+
+      <BasePicker kind="agents" ownerId={agent?.id} draft={draftBases} onDraftChange={setDraftBases} agents={agents} projects={[]} onOpenBase={onOpenBase} />
+
+      {organizationTools && <AgentCapabilities organizationTools={organizationTools} tools={tools} onToolsChange={setTools} />}
 
       <div className="studio-parameters" role="group" aria-label={t('studio.answers')}>
         <div className="studio-section-head">
@@ -378,7 +363,6 @@ export default function AgentStudio({ agent, agents = [], notice, onClose, onSav
         </div>
       </div>
 
-      <BasePicker kind="agents" ownerId={agent?.id} draft={draftBases} onDraftChange={setDraftBases} agents={agents} projects={[]} onOpenBase={onOpenBase} />
 
       {/* Qualité : auteur ou administrateur d'un agent déjà créé. */}
       {agent?.canEdit && (

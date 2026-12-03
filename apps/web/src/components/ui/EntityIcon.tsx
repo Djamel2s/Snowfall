@@ -1,7 +1,5 @@
-import { useRef, type ReactNode } from 'react'
-import { Camera, X } from 'lucide-react'
-import { useI18n } from '../../lib/i18n'
-import { toIconDataUrl } from '../../lib/image'
+import { useId, type ReactNode } from 'react'
+import { Lock } from 'lucide-react'
 
 // Icône d'une ressource (base de connaissances, connecteur) : la photo choisie
 // par son auteur, sinon l'icône par défaut. La photo est recadrée et réencodée
@@ -18,51 +16,56 @@ export function EntityIcon({ image, fallback, size = 16, badge }: { image?: stri
   )
 }
 
-/** Icône modifiable : un clic choisit une photo, × la retire. */
-export function IconPicker({
-  image,
-  fallback,
-  size = 16,
-  disabled,
-  onChange,
-  onError,
-}: {
-  image?: string | null
-  fallback: ReactNode
-  size?: number
-  disabled?: boolean
-  onChange: (icon: string | null) => void
-  onError: (message: string) => void
-}) {
-  const { t } = useI18n()
-  const fileRef = useRef<HTMLInputElement>(null)
-  return (
-    <span className="icon-picker">
-      <button type="button" className="icon-picker-button" aria-label={t('icon.choose')} title={t('icon.choose')} disabled={disabled} onClick={() => fileRef.current?.click()}>
-        <EntityIcon image={image} fallback={fallback} size={size} />
-        <span className="icon-picker-camera" aria-hidden="true">
-          <Camera size={9} />
-        </span>
-      </button>
+// Formes (grille 24, contours de lucide « Folder » et « Book ») : la photo choisie s'y découpe,
+// la forme dit ce que c'est (un projet, une base de connaissances).
+const SHAPES = {
+  folder: {
+    outline: 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z',
+    clip: 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z',
+    image: { x: 2, y: 3, width: 20, height: 17 },
+  },
+  book: {
+    outline: 'M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20',
+    // La couverture seulement : la tranche des pages reste dessinée dessous.
+    clip: 'M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v14H6.5A2.5 2.5 0 0 0 4 19.5Z',
+    image: { x: 4, y: 2, width: 16, height: 17.5 },
+  },
+} as const
+
+/** Icône d'une ressource en forme de dossier ou de livre ; sa photo, s'il y en a une, découpée dans la forme. */
+export function ShapeIcon({ shape, image, size = 16, badge }: { shape: keyof typeof SHAPES; image?: string | null; size?: number; badge?: ReactNode }) {
+  // Identifiant sûr dans url(#…) : useId produit « :r1: » ou « «r1» ».
+  const clip = `shape-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
+  const { outline, clip: clipPath, image: frame } = SHAPES[shape]
+  const icon = (
+    <svg className={`shape-icon ${shape === 'folder' ? 'project-icon' : 'base-icon'}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {image && (
-        <button type="button" className="icon-picker-remove" aria-label={t('icon.remove')} title={t('icon.remove')} disabled={disabled} onClick={() => onChange(null)}>
-          <X size={9} />
-        </button>
+        <>
+          <clipPath id={clip}>
+            <path d={clipPath} />
+          </clipPath>
+          <image href={image} {...frame} preserveAspectRatio="xMidYMid slice" clipPath={`url(#${clip})`} />
+        </>
       )}
-      <input
-        ref={fileRef}
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
-        hidden
-        onChange={(event) => {
-          const file = event.target.files?.[0]
-          event.target.value = ''
-          if (!file) return
-          toIconDataUrl(file)
-            .then(onChange)
-            .catch((cause: unknown) => onError(cause instanceof Error ? cause.message : t('studio.invalidImage')))
-        }}
-      />
+      {/* Trait de 1,5 px quelle que soit la taille : celui des autres icônes du menu, pas grossi avec l'icône. */}
+      <path d={outline} vectorEffect="non-scaling-stroke" />
+    </svg>
+  )
+  if (!badge) return icon
+  return (
+    <span className="entity-icon" style={{ width: size, height: size }}>
+      {icon}
+      <span className="entity-icon-badge">{badge}</span>
     </span>
   )
+}
+
+/** Icône d'un projet : un dossier. */
+export function ProjectIcon({ image, size = 16 }: { image?: string | null; size?: number }) {
+  return <ShapeIcon shape="folder" image={image} size={size} />
+}
+
+/** Icône d'une base de connaissances : un livre ; cadenas en coin si elle est confidentielle. */
+export function BaseIcon({ image, size = 16, confidential }: { image?: string | null; size?: number; confidential?: boolean }) {
+  return <ShapeIcon shape="book" image={image} size={size} badge={confidential ? <Lock /> : undefined} />
 }

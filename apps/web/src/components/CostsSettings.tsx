@@ -202,6 +202,16 @@ export default function CostsSettings({ draft, setDraft, platformTools, onSave, 
             onChange={(event) => setDraft({ ...draft, monthlyTokenLimit: amountValue(event.target.value, { integer: true, min: 1 }) })}
           />
         </label>
+        <label className="settings-field">
+          <span>{t('settings.quotaMember')}</span>
+          <input
+            inputMode="numeric"
+            placeholder={t('settings.quotaPlaceholder')}
+            value={draft.memberMonthlyTokenLimit ?? ''}
+            onChange={(event) => setDraft({ ...draft, memberMonthlyTokenLimit: amountValue(event.target.value, { integer: true, min: 1 }) })}
+          />
+        </label>
+        <p className="settings-hint">{t('settings.quotaRenew')}</p>
         {draft.allowedProviders.map((id) => (
           <label key={id} className="settings-field">
             <span>{t('settings.quotaProvider', { provider: providerMeta[id].label })}</span>

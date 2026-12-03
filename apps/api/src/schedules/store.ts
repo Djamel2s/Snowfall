@@ -7,13 +7,15 @@ import type { Cadence } from "./rule.js";
 
 // Agents planifiés : privés à leur auteur (RLS), nom et consigne chiffrés.
 
-export type ScheduleKind = "schedule" | "knowledge";
+export type ScheduleKind = "schedule" | "knowledge" | "manual" | "webhook";
 export type ScheduleStatus = "done" | "paused" | "error" | "skipped";
 
 export type AgentSchedule = {
   id: string;
-  agentId: string;
-  conversationId: string;
+  /** Ce que lance la tâche : un agent, OU un workflow. */
+  agentId: string | null;
+  workflowId: string | null;
+  conversationId: string | null;
   name: string;
   prompt: string;
   kind: ScheduleKind;
@@ -28,7 +30,20 @@ export type AgentSchedule = {
   createdAt: string;
 };
 
-export type ScheduleInput = { agentId: string; conversationId: string; name: string; prompt: string; kind: ScheduleKind; rule: Cadence | null; timezone: string; nextRunAt: Date | null };
+export type ScheduleInput = {
+  agentId: string | null;
+  /** Absent : la tâche lance un agent. */
+  workflowId?: string | null;
+  conversationId: string | null;
+  name: string;
+  prompt: string;
+  kind: ScheduleKind;
+  rule: Cadence | null;
+  timezone: string;
+  nextRunAt: Date | null;
+  /** Appel d'une application : empreinte SHA-256 du jeton (jamais le jeton). */
+  hookHash?: string | null;
+};
 export type ClaimedSchedule = { scheduleId: string; organizationId: string; userId: string; role: AuthenticatedUser["role"] };
 
 /** Par personne : de quoi automatiser une veille, pas une ferme de tâches. */
@@ -47,6 +62,8 @@ export interface ScheduleStore {
   delete(tenant: TenantContext, id: string): Promise<boolean>;
   /** Tâches dues, prises à bail (toutes organisations ; fonction SQL dédiée). */
   claim(leaseSeconds: number, limit: number): Promise<ClaimedSchedule[]>;
+  /** Tâche d'un jeton d'adresse (appel d'une application), toutes organisations ; fonction SQL dédiée. */
+  findByHook(hookHash: string): Promise<ClaimedSchedule | null>;
   /** Fin d'un passage : statut, prochaine échéance, bail rendu. */
   finish(tenant: TenantContext, id: string, outcome: { status: ScheduleStatus | null; nextRunAt: Date | null; ran: boolean; checked: boolean }): Promise<void>;
 }
@@ -55,8 +72,9 @@ export const scheduleAad = (organizationId: string, id: string, field: "name" | 
 
 type Row = {
   id: string;
-  agent_id: string;
-  conversation_id: string;
+  agent_id: string | null;
+  workflow_id: string | null;
+  conversation_id: string | null;
   name_enc: string;
   prompt_enc: string;
   kind: ScheduleKind;
@@ -73,7 +91,7 @@ type Row = {
   created_at: Date;
 };
 
-const COLUMNS = "id, agent_id, conversation_id, name_enc, prompt_enc, kind, cadence, hour, weekday, timezone, enabled, next_run_at, checked_at, last_run_at, last_status, failures, created_at";
+const COLUMNS = "id, agent_id, workflow_id, conversation_id, name_enc, prompt_enc, kind, cadence, hour, weekday, timezone, enabled, next_run_at, checked_at, last_run_at, last_status, failures, created_at";
 const iso = (value: Date | null) => (value ? value.toISOString() : null);
 
 function ruleOf(row: Pick<Row, "cadence" | "hour" | "weekday">): Cadence | null {
@@ -93,6 +111,7 @@ export class PostgresScheduleStore implements ScheduleStore {
     return {
       id: row.id,
       agentId: row.agent_id,
+      workflowId: row.workflow_id,
       conversationId: row.conversation_id,
       name: await open(row.name_enc, "name"),
       prompt: await open(row.prompt_enc, "prompt"),
@@ -134,10 +153,10 @@ export class PostgresScheduleStore implements ScheduleStore {
       const seal = (value: string, field: "name" | "prompt") => this.keyring.encrypt(client, tenant.organizationId, value, scheduleAad(tenant.organizationId, id, field));
       const row = (
         await client.query<Row>(
-          `INSERT INTO agent_schedules (id, organization_id, user_id, agent_id, conversation_id, name_enc, prompt_enc, kind, cadence, hour, weekday, timezone, next_run_at, checked_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, CASE WHEN $8 = 'knowledge' THEN now() END)
+          `INSERT INTO agent_schedules (id, organization_id, user_id, agent_id, workflow_id, conversation_id, name_enc, prompt_enc, kind, cadence, hour, weekday, timezone, next_run_at, checked_at, hook_hash)
+           VALUES ($1, $2, $3, $4, $15, $5, $6, $7, $8, $9, $10, $11, $12, $13, CASE WHEN $8 = 'knowledge' THEN now() END, $14)
            RETURNING ${COLUMNS}`,
-          [id, tenant.organizationId, tenant.userId, input.agentId, input.conversationId, await seal(input.name, "name"), await seal(input.prompt, "prompt"), input.kind, input.rule?.cadence ?? null, input.rule?.hour ?? null, input.rule?.cadence === "weekly" ? input.rule.weekday : null, input.timezone, input.nextRunAt],
+          [id, tenant.organizationId, tenant.userId, input.agentId, input.conversationId, await seal(input.name, "name"), await seal(input.prompt, "prompt"), input.kind, input.rule?.cadence ?? null, input.rule?.hour ?? null, input.rule?.cadence === "weekly" ? input.rule.weekday : null, input.timezone, input.nextRunAt, input.hookHash ?? null, input.workflowId ?? null],
         )
       ).rows[0]!;
       return this.view(client, tenant, row);
@@ -187,6 +206,16 @@ export class PostgresScheduleStore implements ScheduleStore {
     return rows.map((row) => ({ scheduleId: row.schedule_id, organizationId: row.organization_id, userId: row.user_id, role: row.role }));
   }
 
+  async findByHook(hookHash: string) {
+    const row = (
+      await this.pool.query<{ schedule_id: string; organization_id: string; user_id: string; role: AuthenticatedUser["role"] }>(
+        "SELECT schedule_id, organization_id, user_id, role FROM snowfall_task_hook_lookup($1)",
+        [hookHash],
+      )
+    ).rows[0];
+    return row ? { scheduleId: row.schedule_id, organizationId: row.organization_id, userId: row.user_id, role: row.role } : null;
+  }
+
   finish(tenant: TenantContext, id: string, outcome: { status: ScheduleStatus | null; nextRunAt: Date | null; ran: boolean; checked: boolean }) {
     return withTenant(this.pool, tenant, async (client) => {
       await client.query(
@@ -207,14 +236,14 @@ export class PostgresScheduleStore implements ScheduleStore {
 
 /** Développement et tests : mêmes règles, sans chiffrement ni base. */
 export class MemoryScheduleStore implements ScheduleStore {
-  private readonly rows: (AgentSchedule & { organizationId: string; userId: string; claimedUntil: number; role: AuthenticatedUser["role"] })[] = [];
+  private readonly rows: (AgentSchedule & { organizationId: string; userId: string; claimedUntil: number; role: AuthenticatedUser["role"]; hookHash: string | null })[] = [];
   /** Rôle courant de chaque membre (absent : plus membre, jamais exécuté). */
   readonly members = new Map<string, AuthenticatedUser["role"]>();
 
   private mine(tenant: TenantContext) {
     return this.rows.filter((row) => row.organizationId === tenant.organizationId && row.userId === tenant.userId);
   }
-  private strip = ({ organizationId: _o, userId: _u, claimedUntil: _c, role: _r, ...row }: (typeof this.rows)[number]): AgentSchedule => structuredClone(row);
+  private strip = ({ organizationId: _o, userId: _u, claimedUntil: _c, role: _r, hookHash: _h, ...row }: (typeof this.rows)[number]): AgentSchedule => structuredClone(row);
 
   async list(tenant: TenantContext) {
     return this.mine(tenant).map(this.strip);
@@ -230,6 +259,8 @@ export class MemoryScheduleStore implements ScheduleStore {
     const row = {
       id: randomUUID(),
       agentId: input.agentId,
+      workflowId: input.workflowId ?? null,
+      hookHash: input.hookHash ?? null,
       conversationId: input.conversationId,
       name: input.name,
       prompt: input.prompt,
@@ -277,11 +308,19 @@ export class MemoryScheduleStore implements ScheduleStore {
     return true;
   }
 
+  async findByHook(hookHash: string) {
+    const row = this.rows.find((item) => item.hookHash === hookHash && item.kind === "webhook" && item.enabled);
+    const member = row ? this.members.get(`${row.organizationId}:${row.userId}`) : undefined;
+    return row && member ? { scheduleId: row.id, organizationId: row.organizationId, userId: row.userId, role: member } : null;
+  }
+
   async claim(leaseSeconds: number, limit: number) {
     const now = Date.now();
     const due = this.rows.filter((row) => {
       const member = this.members.get(`${row.organizationId}:${row.userId}`);
       if (!member || !row.enabled || row.claimedUntil > now) return false;
+      // Comme la fonction SQL : « à la main » et « appel d'une application » ne sont jamais dues.
+      if (row.kind === "manual" || row.kind === "webhook") return false;
       return row.kind === "schedule" ? Boolean(row.nextRunAt && Date.parse(row.nextRunAt) <= now) : !row.checkedAt || Date.parse(row.checkedAt) < now - 5 * 60_000;
     });
     return due.slice(0, limit).map((row) => {

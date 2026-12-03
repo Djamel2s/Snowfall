@@ -5,6 +5,7 @@ import { splitCustomModel, type CustomEndpoint } from "./custom-providers.js";
 import { createGoogleModel, listGoogleModels } from "./google.js";
 import { createMistralModel, listMistralModels } from "./mistral.js";
 import { createOpenAiCompatibleModel, listOpenAiCompatibleModels } from "./openai.js";
+import { listPresetModels, openAiPresets } from "./presets.js";
 import {
   providerIds,
   type ModelInfo,
@@ -24,6 +25,8 @@ export { ProviderUnavailableError };
 
 export interface ModelRegistry {
   catalog(): Promise<ProviderCatalog>;
+  /** Modèles d'un seul fournisseur (null : non configuré ou injoignable). */
+  listModels?(id: ProviderId): Promise<ModelInfo[] | null>;
   /** Liste blanche : seul un modèle publié par un fournisseur configuré est accepté. */
   isAllowed(selection: ModelSelection): Promise<boolean>;
   /** Sans sélection : modèle par défaut de la plateforme. */
@@ -44,6 +47,11 @@ export type ScopedModels = ModelRegistry;
 export const isScopable = (registry: ModelRegistry): registry is ScopableRegistry => typeof (registry as Partial<ScopableRegistry>).withKeys === "function";
 
 const CATALOG_TTL_MS = 10 * 60 * 1000;
+/**
+ * Échec mémorisé : un fournisseur injoignable ou une clé refusée n'est pas
+ * réinterrogé à chaque ouverture (sinon chaque page attend son délai d'expiration).
+ */
+const FAILURE_TTL_MS = 60 * 1000;
 /** Entrées gardées en mémoire par cache (une par clé et modèle) : bornées, les plus anciennes sortent. */
 const CACHE_MAX = 500;
 
@@ -85,6 +93,8 @@ function remember<V>(map: Map<string, V>, key: string, value: V) {
 class RegistryCore {
   readonly adapters = new Map<string, ProviderAdapter>();
   readonly catalogs = new Map<string, { at: number; models: ModelInfo[] }>();
+  /** Dernier échec de liste, par fournisseur et empreinte de clé. */
+  readonly failures = new Map<string, number>();
   readonly chatModels = new Map<string, ChatModel | undefined>();
   readonly runners = new Map<string, ChatRunner>();
 }
@@ -103,6 +113,10 @@ type RegistryOptions = {
    * est publique et refuse les redirections (absent : derrière le proxy de sortie, ou tests).
    */
   customFetch?: typeof fetch | undefined;
+  /** Serveurs locaux ajoutés depuis l'interface : fetch limité à la liste blanche (local-endpoints.ts). */
+  localFetch?: typeof fetch | undefined;
+  /** Serveurs locaux : le modèle sait appeler des outils (LOCAL_LLM_TOOLS). */
+  localTools?: boolean | undefined;
 };
 
 class RegistryView implements ModelRegistry {
@@ -114,9 +128,14 @@ class RegistryView implements ModelRegistry {
     private readonly custom: CustomEndpoint[] = [],
   ) {}
 
-  /** Adaptateur d'un fournisseur personnalisé, rangé par adresse ET empreinte de clé. */
+  /**
+   * Adaptateur d'un serveur ajouté par l'organisation, rangé par type, adresse ET
+   * empreinte de clé. Service en ligne : fetch anti-SSRF (adresse publique) ;
+   * serveur local : fetch limité à la liste blanche de la plateforme.
+   */
   private endpointAdapter(endpoint: CustomEndpoint) {
-    const key = `custom:${endpoint.id}:${fingerprint(`${endpoint.baseUrl}\n${endpoint.apiKey ?? ""}`)}`;
+    const local = endpoint.kind === "local";
+    const key = `${local ? "local" : "custom"}:${endpoint.id}:${fingerprint(`${endpoint.baseUrl}\n${endpoint.apiKey ?? ""}`)}`;
     const settings: ProviderSettings = {
       maxOutputTokens: 4096,
       timeoutMs: 60_000,
@@ -124,35 +143,45 @@ class RegistryView implements ModelRegistry {
       // Le client exige une clé : un serveur sans clé reçoit une valeur neutre.
       apiKey: endpoint.apiKey ?? "none",
       baseUrl: endpoint.baseUrl,
-      tools: true,
-      fetch: this.options.customFetch,
+      tools: local ? this.options.localTools === true : true,
+      fetch: local ? this.options.localFetch : this.options.customFetch,
     };
-    const adapter = this.core.adapters.get(key) ?? remember(this.core.adapters, key, (this.options.adapter ?? adapterFor)("custom", settings));
+    const adapter = this.core.adapters.get(key) ?? remember(this.core.adapters, key, (this.options.adapter ?? adapterFor)(local ? "local" : "custom", settings));
     return { key, adapter };
   }
 
-  /** Modèles des fournisseurs personnalisés : « <id>/<modèle> », libellés « <nom> · <modèle> ». */
-  private async customModels(): Promise<ModelInfo[] | null> {
-    if (!this.custom.length) return null;
-    const lists = await Promise.all(
-      this.custom.map(async (endpoint) => {
-        const models = (await this.cachedList(this.endpointAdapter(endpoint))) ?? [];
-        return models.map((model) => ({ id: `${endpoint.id}/${model.id}`, label: `${endpoint.name} · ${model.label}` }));
-      }),
-    );
+  private endpointsOf(kind: "custom" | "local") {
+    return this.custom.filter((endpoint) => (endpoint.kind ?? "custom") === kind);
+  }
+
+  /** Modèles des serveurs de l'organisation : « <id>/<modèle> », libellés « <nom> · <modèle> ». */
+  private async endpointModels(kind: "custom" | "local"): Promise<ModelInfo[] | null> {
+    const endpoints = this.endpointsOf(kind);
+    if (!endpoints.length) return null;
+    const lists = await Promise.all(endpoints.map((endpoint) => this.modelsOfEndpoint(endpoint)));
     return lists.flat();
+  }
+
+  /** Modèles d'un seul serveur ajouté (vide : il ne répond pas). */
+  async modelsOfEndpoint(endpoint: CustomEndpoint): Promise<ModelInfo[]> {
+    const models = (await this.cachedList(this.endpointAdapter(endpoint))) ?? [];
+    return models.map((model) => ({ id: `${endpoint.id}/${model.id}`, label: `${endpoint.name} · ${model.label}` }));
   }
 
   private async cachedList(found: { key: string; adapter: ProviderAdapter }): Promise<ModelInfo[] | null> {
     const cached = this.core.catalogs.get(found.key);
     if (cached && Date.now() - cached.at < CATALOG_TTL_MS) return cached.models;
+    const failed = this.core.failures.get(found.key);
+    if (failed !== undefined && Date.now() - failed < FAILURE_TTL_MS) return cached?.models ?? null;
     try {
       const models = await found.adapter.list();
       remember(this.core.catalogs, found.key, { at: Date.now(), models });
+      this.core.failures.delete(found.key);
       return models;
     } catch {
       // Fournisseur injoignable ou clé refusée : on garde l'ancienne liste
       // si elle existe, sinon le fournisseur apparaît indisponible.
+      remember(this.core.failures, found.key, Date.now());
       return cached?.models ?? null;
     }
   }
@@ -185,9 +214,13 @@ class RegistryView implements ModelRegistry {
   }
 
   async listModels(id: ProviderId): Promise<ModelInfo[] | null> {
-    if (id === "custom") return this.customModels();
+    if (id === "custom") return this.endpointModels("custom");
     const found = this.adapter(id);
-    return found ? this.cachedList(found) : null;
+    const listed = found ? this.cachedList(found) : Promise.resolve(null);
+    if (id !== "local") return listed;
+    // Local : le serveur de la configuration, puis ceux ajoutés depuis l'interface.
+    const [platform, added] = await Promise.all([listed, this.endpointModels("local")]);
+    return platform === null && added === null ? null : [...(platform ?? []), ...(added ?? [])];
   }
 
   async catalog(): Promise<ProviderCatalog> {
@@ -215,10 +248,20 @@ class RegistryView implements ModelRegistry {
   private model(selection?: ModelSelection) {
     const target = selection ?? this.options.defaultSelection;
     if (!target) return { key: "fallback", model: this.options.fallback };
+    // Local « <id>/<modèle> » : un serveur ajouté par l'organisation ; sinon celui de la configuration
+    // (un modèle comme « Qwen/Qwen3-8B » n'a pas d'identifiant de serveur devant).
+    const localParts = target.provider === "local" ? splitCustomModel(target.model) : null;
+    const localEndpoint = localParts && this.endpointsOf("local").find((item) => item.id === localParts.endpointId);
+    if (localParts && localEndpoint) {
+      const found = this.endpointAdapter(localEndpoint);
+      const key = `${found.key}:${localParts.model}`;
+      if (!this.core.chatModels.has(key)) remember(this.core.chatModels, key, found.adapter.create(localParts.model));
+      return { key, model: this.core.chatModels.get(key) };
+    }
     if (target.provider === "custom") {
       // « <id>/<modèle> » : seulement un fournisseur de cette organisation.
       const parts = splitCustomModel(target.model);
-      const endpoint = parts && this.custom.find((item) => item.id === parts.endpointId);
+      const endpoint = parts && this.endpointsOf("custom").find((item) => item.id === parts.endpointId);
       if (!parts || !endpoint) return { key: "custom:none", model: undefined };
       const found = this.endpointAdapter(endpoint);
       const key = `${found.key}:${parts.model}`;
@@ -264,9 +307,9 @@ export class ProviderRegistry extends RegistryView implements ScopableRegistry {
   }
 
   async checkEndpoint(endpoint: Omit<CustomEndpoint, "id" | "name">) {
-    const view = new RegistryView(new RegistryCore(), this.platform, this.options, {}, [{ ...endpoint, id: "check", name: "check" }]);
-    const models = await view.listModels("custom");
-    if (!models?.length) throw new Error("ENDPOINT_REJECTED");
+    const view = new RegistryView(new RegistryCore(), this.platform, this.options);
+    const models = await view.modelsOfEndpoint({ ...endpoint, id: "check", name: "check" });
+    if (!models.length) throw new Error("ENDPOINT_REJECTED");
     return models.length;
   }
 
@@ -302,5 +345,13 @@ function adapterFor(id: ProviderId, settings: ProviderSettings): ProviderAdapter
         create: (model) => createOpenAiCompatibleModel(id, model, settings, { tools: settings.tools === true }),
         list: () => listOpenAiCompatibleModels(id, settings),
       };
+    default: {
+      // Préréglé : adresse officielle imposée, quelle que soit la configuration.
+      const fixed: ProviderSettings = { ...settings, baseUrl: openAiPresets[id].baseUrl, fetch: undefined };
+      return {
+        create: (model) => createOpenAiCompatibleModel(id, model, fixed, { tools: true }),
+        list: () => listPresetModels(id, settings.apiKey),
+      };
+    }
   }
 }

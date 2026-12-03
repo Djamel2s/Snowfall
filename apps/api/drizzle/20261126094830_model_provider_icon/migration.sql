@@ -1,0 +1,1 @@
+ALTER TABLE "organization_model_providers" ADD COLUMN "icon" text;

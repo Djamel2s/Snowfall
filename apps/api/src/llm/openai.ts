@@ -4,18 +4,19 @@ import type { ToolSpec } from "../agent/tools.js";
 import type { ChatModel, ChatTurn, ToolCall } from "../graph/chat-graph.js";
 import { conversationTurns, imageDataUrl, parseToolArguments } from "./content.js";
 import { buildSystemPrompt } from "./system-prompt.js";
+import type { PresetId } from "./presets.js";
 import type { ModelInfo, ProviderSettings } from "./types.js";
 
 // Sert à OpenAI, aux serveurs locaux compatibles (Ollama, vLLM, LM Studio) et aux
 // fournisseurs personnalisés d'une organisation (OpenRouter, Groq, Azure…).
-export type OpenAiCompatibleProvider = "openai" | "local" | "custom";
+export type OpenAiCompatibleProvider = "openai" | "local" | "custom" | PresetId;
 
-function client(settings: ProviderSettings, timeout = settings.timeoutMs) {
+function client(settings: ProviderSettings, timeout = settings.timeoutMs, maxRetries = 2) {
   return new OpenAI({
     apiKey: settings.apiKey,
     ...(settings.baseUrl ? { baseURL: settings.baseUrl } : {}),
     ...(settings.fetch ? { fetch: settings.fetch } : {}),
-    maxRetries: 2,
+    maxRetries,
     timeout,
   });
 }
@@ -87,7 +88,7 @@ export function createOpenAiCompatibleModel(
           ...(request.generation?.temperature !== undefined && !REASONING_MODEL.test(model) ? { temperature: request.generation.temperature } : {}),
           // Prompt système puis historique, à l'identique d'un tour à l'autre : le cache
           // automatique d'OpenAI relit ce début de requête (moins cher, plus rapide).
-          messages: [{ role: "system", content: buildSystemPrompt(request.instructions, request.summary, request.memories, request.profile) }, ...toOpenAiMessages(conversationTurns(request))],
+          messages: [{ role: "system", content: buildSystemPrompt(request.instructions, request.summary, request.memories, request.profile, request.components) }, ...toOpenAiMessages(conversationTurns(request))],
           ...(request.tools?.length ? { tools: toOpenAiTools(request.tools) } : {}),
         },
         signal ? { signal } : {},
@@ -141,7 +142,8 @@ export async function listOpenAiCompatibleModels(
   settings: ProviderSettings,
 ): Promise<ModelInfo[]> {
   const ids: string[] = [];
-  for await (const item of client(settings, 5_000).models.list()) {
+  // Liste : un seul essai, 5 s au plus (un serveur éteint ne fait pas attendre 3 × 5 s).
+  for await (const item of client(settings, 5_000, 0).models.list()) {
     ids.push(item.id);
     // Un catalogue tiers peut être immense (ou hostile) : borné.
     if (ids.length >= MAX_LISTED_MODELS) break;

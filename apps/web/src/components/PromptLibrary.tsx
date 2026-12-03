@@ -1,12 +1,18 @@
-import { useState, type FormEvent } from 'react'
-import { Check, Pencil, ScrollText, Share2, Trash2, Users, X } from 'lucide-react'
-import SharePanel from './SharePanel'
+import { useState } from 'react'
+import { Pencil, SendHorizontal, Trash2 } from 'lucide-react'
 import { api, type Prompt } from '../lib/api'
 import { useI18n } from '../lib/i18n'
-import { promptVariables } from '../lib/prompts'
-import { ListEmpty, ListRow, ListRows, ListSection, PanelNew, PanelSearch, RowAction } from './ui/List'
+import PromptModal from './modals/PromptModal'
+import { GridTile, ListEmpty, ListGrid, ListRow, ListRows, ListSection, PanelNew, PanelSearch, RowMenu, ViewToggle } from './ui/List'
+import { PromptBubble } from './ui/Emblems'
+import { askedVariables } from '../lib/prompts'
+import { useCatalogView } from '../lib/catalog-view'
 
-type Draft = { id?: string; name: string; content: string }
+
+/** Le début du texte, les variables écrites entre guillemets (« client ») : lisible d'un coup d'œil. */
+function preview(content: string) {
+  return content.replace(/\{\{\s*([^}]+?)\s*\}\}/g, '« $1 »').replace(/\s+/g, ' ').trim().slice(0, 160)
+}
 
 type Props = {
   prompts: Prompt[]
@@ -22,32 +28,17 @@ type Props = {
  */
 export default function PromptLibrary({ prompts, canWrite, onChange, onUse }: Props) {
   const { t } = useI18n()
-  const [draft, setDraft] = useState<Draft | null>(null)
-  const [armed, setArmed] = useState<string | null>(null)
+  // Fenêtre ouverte : un nouveau prompt, ou celui qu'on modifie.
+  const [draft, setDraft] = useState<Prompt | 'new' | null>(null)
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
+  const [view, setView] = useCatalogView('prompts', 'list')
   // Partage ouvert sous ce prompt (un seul à la fois).
-  const [sharing, setSharing] = useState<string | null>(null)
 
   const needle = query.trim().toLocaleLowerCase()
   const shown = needle ? prompts.filter((prompt) => `${prompt.name} ${prompt.content}`.toLocaleLowerCase().includes(needle)) : prompts
 
-  async function save(event: FormEvent) {
-    event.preventDefault()
-    if (!draft || !draft.name.trim() || !draft.content.trim()) return
-    setError('')
-    try {
-      const input = { name: draft.name.trim(), content: draft.content.trim() }
-      const saved = draft.id ? await api.updatePrompt(draft.id, input) : await api.createPrompt(input)
-      onChange(draft.id ? prompts.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...prompts])
-      setDraft(null)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
-    }
-  }
-
   async function remove(prompt: Prompt) {
-    if (armed !== prompt.id) return setArmed(prompt.id)
     try {
       await api.deletePrompt(prompt.id)
       onChange(prompts.filter((item) => item.id !== prompt.id))
@@ -56,86 +47,75 @@ export default function PromptLibrary({ prompts, canWrite, onChange, onUse }: Pr
     }
   }
 
+  if (draft) {
+    return (
+      <PromptModal
+        prompt={draft === 'new' ? undefined : draft}
+        onClose={() => setDraft(null)}
+        onSaved={(saved) => {
+          onChange(draft === 'new' ? [saved, ...prompts] : prompts.map((item) => (item.id === saved.id ? saved : item)))
+          setDraft(null)
+        }}
+      />
+    )
+  }
+
   return (
     <div className="list-panel prompt-library">
-      {canWrite && <PanelNew label={t('prompts.new')} disabled={Boolean(draft)} onClick={() => setDraft({ name: '', content: '' })} />}
+      {canWrite && <PanelNew label={t('prompts.new')} disabled={Boolean(draft)} onClick={() => setDraft('new')} />}
       <PanelSearch value={query} onChange={setQuery} placeholder={t('prompts.search')} />
       {error && <p className="settings-error" role="alert">{error}</p>}
 
-      {draft && (
-        <form className="prompt-form" aria-label={draft.id ? t('prompts.edit') : t('prompts.new')} onSubmit={(event) => void save(event)}>
-          <input autoFocus placeholder={t('prompts.name')} aria-label={t('prompts.name')} value={draft.name} maxLength={60} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
-          <textarea placeholder={t('prompts.content')} aria-label={t('prompts.content')} rows={6} value={draft.content} maxLength={8000} onChange={(event) => setDraft({ ...draft, content: event.target.value })} />
-          <p className="settings-hint">
-            {promptVariables(draft.content).length ? t('prompts.variables', { list: promptVariables(draft.content).join(', ') }) : t('prompts.variablesHint')}
-          </p>
-          <div className="prompt-form-actions">
-            <button type="button" className="chat-actions-item" onClick={() => setDraft(null)}>
-              <X size={14} />
-              {t('common.cancel')}
-            </button>
-            <button type="submit" className="chat-actions-primary" disabled={!draft.name.trim() || !draft.content.trim()}>
-              <Check size={14} />
-              {t('common.save')}
-            </button>
-          </div>
-        </form>
-      )}
 
-      <ListSection label={t('prompts.title')}>
-        {prompts.length === 0 && !draft ? (
+      <ListSection label={t('prompts.title')} actions={prompts.length > 0 && <ViewToggle view={view} onChange={setView} />}>
+        {prompts.length === 0 ? (
           <ListEmpty>{t('prompts.empty')}</ListEmpty>
         ) : shown.length === 0 ? (
           <ListEmpty>{t('prompts.noMatch')}</ListEmpty>
         ) : (
-          <ListRows>
-            {shown.map((prompt) => (
-              <ListRow
-                key={prompt.id}
-                icon={<ScrollText size={15} />}
-                title={
-                  <>
-                    {prompt.name}
-                    {prompt.shared && <Users size={11} aria-label={t('prompts.shared')} />}
-                  </>
-                }
-                subtitle={prompt.content.replace(/\s+/g, ' ').slice(0, 80)}
-                tooltip={t('prompts.use')}
-                onClick={() => onUse(prompt)}
-                actions={
-                  prompt.canEdit && canWrite ? (
-                    <>
-                      <RowAction label={t('prompts.editNamed', { name: prompt.name })} title={t('common.edit')} onClick={() => setDraft({ id: prompt.id, name: prompt.name, content: prompt.content })}>
-                        <Pencil size={12} />
-                      </RowAction>
-                      {prompt.mine && (
-                        <RowAction label={t('share.openNamed', { name: prompt.name })} title={t('share.access')} expanded={sharing === prompt.id} onClick={() => setSharing(sharing === prompt.id ? null : prompt.id)}>
-                          <Share2 size={12} />
-                        </RowAction>
-                      )}
-                      {prompt.mine && (
-                        <RowAction
-                          label={t('prompts.delete', { name: prompt.name })}
-                          title={armed === prompt.id ? t('prompts.deleteConfirm') : t('common.delete')}
-                          armed={armed === prompt.id}
-                          onBlur={() => setArmed(null)}
-                          onClick={() => void remove(prompt)}
-                        >
-                          <Trash2 size={12} />
-                        </RowAction>
-                      )}
-                    </>
-                  ) : undefined
-                }
-              >
-                {sharing === prompt.id && (
-                  <div className="list-row-expanded">
-                    <SharePanel resource={{ type: 'prompt', id: prompt.id, name: prompt.name }} onError={setError} />
-                  </div>
-                )}
-              </ListRow>
-            ))}
-          </ListRows>
+          (() => {
+            const menu = (prompt: Prompt) => (
+              <RowMenu
+                label={t('menu.more', { name: prompt.name })}
+                items={[
+                  { label: t('prompts.use'), icon: <SendHorizontal size={14} />, onSelect: () => onUse(prompt) },
+                  prompt.canEdit && canWrite && { label: t('common.edit'), icon: <Pencil size={14} />, onSelect: () => setDraft(prompt) },
+                  prompt.canEdit && canWrite && prompt.mine && { label: t('common.delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void remove(prompt) },
+                ]}
+              />
+            )
+            // Bulle : ses premières lignes dessinées ; en pastille, les variables à remplir. Le début du texte au survol.
+            const bubble = (prompt: Prompt, size: number) => <PromptBubble name={prompt.name} content={prompt.content} variables={askedVariables(prompt.content).length} size={size} />
+            return view === 'grid' ? (
+              <ListGrid label={t('prompts.title')}>
+                {shown.map((prompt) => (
+                  <GridTile
+                    key={prompt.id}
+                    icon={bubble(prompt, 36)}
+                    title={prompt.name}
+                    tooltip={`${prompt.name}${prompt.shared ? ` · ${t('prompts.shared')}` : ''}\n${preview(prompt.content)}`}
+                    onClick={() => onUse(prompt)}
+                    actions={menu(prompt)}
+                  />
+                ))}
+              </ListGrid>
+            ) : (
+              <ListRows label={t('prompts.title')}>
+                {shown.map((prompt) => (
+                  <ListRow
+                    key={prompt.id}
+                    icon={bubble(prompt, 22)}
+                    title={prompt.name}
+                    subtitle={preview(prompt.content)}
+                    tooltip={t('prompts.use')}
+                    onClick={() => onUse(prompt)}
+                    trailing={prompt.shared ? <span className="list-row-chip muted">{t('prompts.shared')}</span> : undefined}
+                    actions={menu(prompt)}
+                  />
+                ))}
+              </ListRows>
+            )
+          })()
         )}
       </ListSection>
       <p className="settings-hint prompt-library-hint">{t('prompts.slashHint')}</p>

@@ -19,22 +19,31 @@ import {
   Plug,
   Archive,
   ArrowLeft,
+  ArrowRight,
   ArchiveRestore,
   Tag,
   ShieldCheck,
   Library,
   BrainCircuit,
   Brain,
+  AlarmClock,
+  Workflow as WorkflowIcon,
 } from 'lucide-react'
-import type { Agent, Preferences, Project, Prompt, SearchHit } from '../lib/api'
+import type { Agent, Preferences, Project, Prompt, ProviderCatalog, SearchHit, Workflow } from '../lib/api'
 import { useI18n } from '../lib/i18n'
 import AgentStudio from './AgentStudio'
 import AdminPanel from './AdminPanel'
 import SettingsPanel from './SettingsPanel'
 import AgentsPanel from './AgentsPanel'
 import { useBranding } from '../lib/branding'
-import { InlineEdit, ListEmpty, ListRow, ListRows, ListSection, PanelBack, PanelNew, PanelSearch, SectionAction } from './ui/List'
-import AgentSchedules from './AgentSchedules'
+import { GridTile, InlineEdit, ListEmpty, ListGrid, ListRow, ListRows, ListSection, PanelBack, PanelNew, PanelSearch, RowMenu, ViewToggle } from './ui/List'
+import { usePinned } from '../hooks/usePinnedConversations'
+import { useCatalogView } from '../lib/catalog-view'
+import TasksPanel, { type TaskDraft } from './TasksPanel'
+import WorkflowsPanel from './WorkflowsPanel'
+import WorkflowStudio from './workflows/WorkflowStudio'
+import { useWorkflowStudio } from './workflows/studio'
+import { useSchedules } from '../hooks/useSchedules'
 import PromptLibrary from './PromptLibrary'
 import SkillLibrary from './SkillLibrary'
 // Logos et catalogue chargés à l'ouverture du panneau seulement.
@@ -42,9 +51,13 @@ const ConnectorsPanel = lazy(() => import('./ConnectorsPanel'))
 const ModelsPanel = lazy(() => import('./ModelsPanel'))
 const MemoryPanel = lazy(() => import('./MemoryPanel'))
 import BasePicker from './knowledge/BasePicker'
+import NewProjectModal, { type NewProject } from './modals/NewProjectModal'
+import { ProjectIcon } from './ui/EntityIcon'
 import LibraryPanel from './knowledge/LibraryPanel'
+import { UsageGauge } from './UsageGauge'
+import { useUsage } from '../hooks/useUsage'
 
-export type SidebarPanel = 'chats' | 'pinned' | 'projects' | 'agents' | 'knowledge' | 'prompts' | 'skills' | 'connectors' | 'models' | 'memory' | 'admin' | 'settings' | 'conversation'
+export type SidebarPanel = 'chats' | 'pinned' | 'projects' | 'tasks' | 'agents' | 'workflows' | 'knowledge' | 'prompts' | 'skills' | 'connectors' | 'models' | 'memory' | 'admin' | 'settings' | 'conversation'
 
 export type SidebarConversation = {
   id: string
@@ -87,8 +100,9 @@ type SidebarProps = {
   onSidebarCollapsedChange: (collapsed: boolean) => void
   onSidebarPanelChange: (panel: SidebarPanel) => void
   onProjectSelect: (id: string | null) => void
-  onCreateProject: (name: string) => void
+  onCreateProject: (input: NewProject) => Promise<void>
   onRenameProject: (id: string, name: string) => void
+  onProjectIcon: (id: string, icon: string | null) => void
   onDeleteProject: (id: string) => void
   agents: Agent[]
   activeAgentId: string | null
@@ -106,6 +120,15 @@ type SidebarProps = {
   onDuplicateAgent: (agent: Agent) => void
   /** Ouvre la carte des agents (graphe) dans la zone principale. */
   onOpenGraph: () => void
+  /** Workflows de la personne (liste tenue par l'application : l'éditeur la met à jour). */
+  workflows: Workflow[]
+  /** Modèles d'IA (catalogue du chat) : une tâche peut en lancer un, sans agent. */
+  providers: ProviderCatalog[]
+  onWorkflowsChange: (next: Workflow[] | ((current: Workflow[]) => Workflow[])) => void
+  /** Nouvelle tâche demandée depuis l'éditeur (« Automatiser ») : ce workflow choisi. */
+  taskDraftRequest?: TaskDraft | null
+  /** Ma consommation (page) : depuis le graphique de « Consommation ». */
+  onOpenUsage: () => void
   onError: (message: string) => void
   /** Nom court du modèle d'un agent, pour le catalogue. */
   agentModelLabel: (agent: Agent) => string
@@ -152,6 +175,7 @@ export default function Sidebar(props: SidebarProps) {
   const { t } = useI18n()
   const brand = useBranding()
   const [projectDraft, setProjectDraft] = useState(false)
+  const { pinnedIds: pinnedProjects, togglePinned: togglePinnedProject } = usePinned('snowfall:pinned-projects')
   // Bibliothèque : base ouverte (depuis la liste, un agent ou un projet).
   const [libraryBaseId, setLibraryBaseId] = useState<string | null>(null)
   const openLibraryBase = (baseId: string) => {
@@ -161,9 +185,30 @@ export default function Sidebar(props: SidebarProps) {
   }
   // Agent choisi pour planifier une tâche (formulaire ouvert dans la barre).
   const [projectQuery, setProjectQuery] = useState('')
-  const [scheduling, setScheduling] = useState<Agent | null>(null)
+  const [projectsView, setProjectsView] = useCatalogView('projects')
+  // Tâches planifiées : leur espace, suivi même fermé (pastille des nouveaux résultats).
+  // undefined : la liste ; null : nouvelle tâche ; un agent : nouvelle tâche pour lui.
+  const [taskDraft, setTaskDraft] = useState<TaskDraft | null | undefined>(undefined)
+  const workflowStudio = useWorkflowStudio()
+  // « Automatiser » depuis l'éditeur (zone principale) : l'application ouvre Tâches, et le
+  // formulaire prend ce workflow (ajusté pendant le rendu, une fois par demande).
+  const [handledDraft, setHandledDraft] = useState<TaskDraft | null | undefined>(undefined)
+  if (props.taskDraftRequest && props.taskDraftRequest !== handledDraft) {
+    setHandledDraft(props.taskDraftRequest)
+    setTaskDraft(props.taskDraftRequest)
+  }
+  // Ma consommation du mois : jauge sous le profil, toujours visible.
+  const usage = useUsage(true)
+  const tasks = useSchedules({
+    enabled: true,
+    notify: (schedule) => {
+      if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+      // Le nom de la tâche et son état seulement, jamais le résultat.
+      new Notification(t('tasks.notifyTitle', { name: schedule.name }), { body: schedule.lastStatus ? t(`schedules.status.${schedule.lastStatus}`) : '', tag: `task-${schedule.id}` })
+    },
+  })
   const [renaming, setRenaming] = useState<string | null>(null)
-  const [renamingProject, setRenamingProject] = useState<string | null>(null)
+  const [editingProject, setEditingProject] = useState<string | null>(null)
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [movingFor, setMovingFor] = useState<string | null>(null)
   const [armed, setArmed] = useState<string | null>(null)
@@ -213,54 +258,40 @@ export default function Sidebar(props: SidebarProps) {
 
   /** Projets : la liste (comme l'historique), puis la page d'un projet (ses conversations, ses documents). */
   function projectsPanel() {
+    // « ⋯ » → Modifier : le formulaire de création, pré-rempli.
+    const editing = projects.find((item) => item.id === editingProject)
+    if (editing) {
+      return (
+        <NewProjectModal
+          key={editing.id}
+          project={editing}
+          agents={props.agents}
+          projects={projects}
+          onClose={() => setEditingProject(null)}
+          onCreate={async (input) => {
+            if (input.name !== editing.name) props.onRenameProject(editing.id, input.name)
+            if (input.icon !== (editing.icon ?? null)) props.onProjectIcon(editing.id, input.icon)
+            setEditingProject(null)
+          }}
+        />
+      )
+    }
+
     const project = projects.find((item) => item.id === activeProjectId)
     if (project) {
       return (
         <div className="list-panel project-view">
-          <PanelBack label={t('sidebar.projectsBack')} onClick={() => props.onProjectSelect(null)} />
-          {renamingProject === project.id ? (
-            <InlineEdit
-              initial={project.name}
-              label={t('common.rename')}
-              icon={<Folder size={14} />}
-              onSubmit={(name) => {
-                props.onRenameProject(project.id, name)
-                setRenamingProject(null)
-              }}
-              onCancel={() => setRenamingProject(null)}
-            />
-          ) : (
-            <div className="project-view-head">
-              <Folder size={16} />
-              <strong title={project.name} onDoubleClick={() => setRenamingProject(project.id)}>
-                {project.name}
-              </strong>
-              <span className="list-section-actions">
-                <SectionAction label={t('common.rename')} onClick={() => setRenamingProject(project.id)}>
-                  <Pencil size={13} />
-                </SectionAction>
-                <button
-                  type="button"
-                  className={`projects-add-button${armed === project.id ? ' armed' : ''}`}
-                  aria-label={t('sidebar.deleteProject')}
-                  title={armed === project.id ? t('common.confirm') : t('sidebar.deleteProject')}
-                  onBlur={() => setArmed(null)}
-                  onClick={() => {
-                    if (armed !== project.id) {
-                      setArmed(project.id)
-                      return
-                    }
-                    setArmed(null)
-                    props.onDeleteProject(project.id)
-                  }}
-                >
-                  <Trash2 size={13} />
-                </button>
-              </span>
-            </div>
-          )}
+          {/* Même haut que les autres panneaux (« Nouveau », recherche), puis le projet. */}
           <PanelNew label={creating ? t('sidebar.creating') : t('sidebar.newChat')} onClick={props.onNewChat} disabled={creating} />
           <PanelSearch value={search} onChange={props.onSearchChange} placeholder={t('sidebar.search')} label={t('sidebar.searchLabel')} />
+          <PanelBack label={t('sidebar.projectsBack')} onClick={() => props.onProjectSelect(null)} />
+          <div className="project-view-head">
+            <ProjectIcon image={project.icon} size={22} />
+            <strong title={project.name} onDoubleClick={() => setEditingProject(project.id)}>
+              {project.name}
+            </strong>
+            {projectMenu(project, 'head-menu')}
+          </div>
           <ListSection label={t('sidebar.projectConversations')}>
             <div className="conversation-list">
               {filteredConversations.map((conversation) => conversationRow(conversation))}
@@ -272,46 +303,85 @@ export default function Sidebar(props: SidebarProps) {
       )
     }
 
+    if (projectDraft) {
+      return (
+        <NewProjectModal
+          agents={props.agents}
+          projects={projects}
+          onClose={() => setProjectDraft(false)}
+          onCreate={async (input) => {
+            await props.onCreateProject(input)
+            setProjectDraft(false)
+          }}
+        />
+      )
+    }
+
     const needle = projectQuery.trim().toLocaleLowerCase()
     const shownProjects = needle ? projects.filter((item) => item.name.toLocaleLowerCase().includes(needle)) : projects
+    // Comme les conversations : les épinglés en tête, puis les autres.
+    const pinned = shownProjects.filter((item) => pinnedProjects.includes(item.id))
+    const others = shownProjects.filter((item) => !pinnedProjects.includes(item.id))
+    const list = (items: Project[], label: string) =>
+      // Comme les agents : grille (photo ou dossier, nom) ou liste détaillée ; « ⋯ » pour le reste.
+      projectsView === 'grid' ? (
+        <ListGrid label={label}>
+          {items.map((item) => (
+            <GridTile key={item.id} icon={<ProjectIcon image={item.icon} size={36} />} title={item.name} onClick={() => props.onProjectSelect(item.id)} actions={projectMenu(item)} />
+          ))}
+        </ListGrid>
+      ) : (
+        <ListRows label={label}>
+          {items.map((item) => {
+            const count = conversations.filter((conversation) => conversation.projectId === item.id).length
+            return (
+              <ListRow
+                key={item.id}
+                icon={<ProjectIcon image={item.icon} size={22} />}
+                title={item.name}
+                subtitle={t(count === 1 ? 'sidebar.projectConversations.one' : 'sidebar.projectConversations.many', { count })}
+                tooltip={item.name}
+                onClick={() => props.onProjectSelect(item.id)}
+                actions={projectMenu(item)}
+              />
+            )
+          })}
+        </ListRows>
+      )
     return (
       <div className="list-panel">
         <PanelNew label={t('sidebar.newProject')} onClick={() => setProjectDraft(true)} />
         <PanelSearch value={projectQuery} onChange={setProjectQuery} placeholder={t('sidebar.searchProjects')} />
-        {projectDraft && (
-          <InlineEdit
-            initial=""
-            label={t('sidebar.projectName')}
-            icon={<Folder size={14} />}
-            onSubmit={(name) => {
-              props.onCreateProject(name)
-              setProjectDraft(false)
-            }}
-            onCancel={() => setProjectDraft(false)}
-          />
+        {!needle && (
+          <ListSection label={t('sidebar.pinnedProjects')}>
+            {pinned.length ? list(pinned, t('sidebar.pinnedProjects')) : <ListEmpty>{t('sidebar.noPinnedProjects')}</ListEmpty>}
+          </ListSection>
         )}
-        <ListSection label={t('sidebar.projectsTitle')}>
-          {shownProjects.length ? (
-            <ListRows>
-              {shownProjects.map((item) => {
-                const count = conversations.filter((conversation) => conversation.projectId === item.id).length
-                return (
-                  <ListRow
-                    key={item.id}
-                    icon={<Folder size={15} />}
-                    title={item.name}
-                    tooltip={item.name}
-                    onClick={() => props.onProjectSelect(item.id)}
-                    trailing={<span className="list-row-chip muted">{count}</span>}
-                  />
-                )
-              })}
-            </ListRows>
+        <ListSection label={t('sidebar.projectsTitle')} actions={<ViewToggle view={projectsView} onChange={setProjectsView} />}>
+          {(needle ? shownProjects : others).length ? (
+            list(needle ? shownProjects : others, t('sidebar.projectsTitle'))
           ) : (
-            <ListEmpty>{needle ? t('sidebar.noResult') : t('sidebar.firstProject')}</ListEmpty>
+            <ListEmpty>{needle ? t('sidebar.noResult') : projects.length ? t('sidebar.allProjectsPinned') : t('sidebar.firstProject')}</ListEmpty>
           )}
         </ListSection>
       </div>
+    )
+  }
+
+  /** « ⋯ » d'un projet : ouvrir, modifier (photo, nom, bases), épingler, supprimer. */
+  function projectMenu(item: Project, className?: string) {
+    const isPinned = pinnedProjects.includes(item.id)
+    return (
+      <RowMenu
+        className={className}
+        label={t('menu.more', { name: item.name })}
+        items={[
+          className !== 'head-menu' && { label: t('menu.open'), icon: <ArrowRight size={14} />, onSelect: () => props.onProjectSelect(item.id) },
+          { label: t('common.edit'), icon: <Pencil size={14} />, onSelect: () => setEditingProject(item.id) },
+          { label: isPinned ? t('sidebar.unpin') : t('sidebar.pin'), icon: isPinned ? <Bookmark size={14} fill="currentColor" /> : <Pin size={14} />, onSelect: () => togglePinnedProject(item.id) },
+          { label: t('common.delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => props.onDeleteProject(item.id) },
+        ]}
+      />
     )
   }
 
@@ -468,9 +538,12 @@ export default function Sidebar(props: SidebarProps) {
               [
                 { id: 'chats', label: t('sidebar.chats'), icon: MessageSquare },
                 { id: 'projects', label: t('sidebar.projects'), icon: Folder },
+                { id: 'tasks', label: t('tasks.title'), icon: AlarmClock },
               ],
               [
                 { id: 'agents', label: t('sidebar.agents'), icon: Bot },
+                // Sous les agents : leurs enchaînements.
+                { id: 'workflows', label: t('workflows.title'), icon: WorkflowIcon },
               ],
               [
                 { id: 'models', label: t('models.title'), icon: BrainCircuit },
@@ -498,6 +571,12 @@ export default function Sidebar(props: SidebarProps) {
               }}
             >
               <Icon size={19} strokeWidth={1.8} />
+              {/* Nouveaux résultats de tâches, pas encore vus. */}
+              {id === 'tasks' && tasks.unseen > 0 && (
+                <span className="rail-badge" role="status" aria-label={t(tasks.unseen === 1 ? 'tasks.badge.one' : 'tasks.badge.many', { count: tasks.unseen })}>
+                  {tasks.unseen}
+                </span>
+              )}
               <span className="rail-tooltip">{label}</span>
             </button>
             )),
@@ -563,6 +642,9 @@ export default function Sidebar(props: SidebarProps) {
               onSaved={props.onAgentSaved}
               onDeleted={props.onAgentDeleted}
             />
+          ) : workflowStudio.draft !== undefined ? (
+            // Un workflow s'édite ici, comme un agent ; son schéma occupe la zone principale.
+            <WorkflowStudio key={workflowStudio.draft.saved?.id ?? 'new'} canWrite={props.canWrite} />
           ) : sidebarPanel === 'conversation' && props.conversationPanel ? (
             props.conversationPanel
           ) : sidebarPanel === 'connectors' ? (
@@ -597,12 +679,51 @@ export default function Sidebar(props: SidebarProps) {
               onStart={props.onStartAgent}
               onEdit={props.onEditAgent}
               onDuplicate={props.onDuplicateAgent}
+              onDeleted={props.onAgentDeleted}
               onCreate={props.onCreateAgent}
-              onSchedule={props.canWrite ? setScheduling : undefined}
+              onSchedule={
+                props.canWrite
+                  ? (agent) => {
+                      setTaskDraft({ agent })
+                      props.onSidebarPanelChange('tasks')
+                    }
+                  : undefined
+              }
               onOpenGraph={props.onOpenGraph}
               onTemplateInstalled={props.onTemplateInstalled}
               onError={props.onError}
-              schedules={<AgentSchedules agents={agents} scheduling={scheduling} onCloseForm={() => setScheduling(null)} onOpen={props.onOpenSchedule} onError={props.onError} />}
+            />
+          ) : sidebarPanel === 'workflows' ? (
+            <WorkflowsPanel
+              workflows={props.workflows}
+              agents={agents}
+              canWrite={props.canWrite}
+              onChange={props.onWorkflowsChange}
+              onAutomate={(workflow) => {
+                setTaskDraft({ workflow })
+                props.onSidebarPanelChange('tasks')
+              }}
+              onStarted={props.onOpenSchedule}
+              onError={props.onError}
+            />
+          ) : sidebarPanel === 'tasks' ? (
+            <TasksPanel
+              agents={agents}
+              schedules={tasks.schedules}
+              onSchedulesChange={tasks.setSchedules}
+              seen={tasks.seen}
+              onSeen={tasks.markSeen}
+              workflows={props.workflows}
+              providers={props.providers}
+              draft={taskDraft}
+              onDraftChange={setTaskDraft}
+              onOpenWorkflow={(id) => {
+                const workflow = props.workflows.find((item) => item.id === id)
+                if (workflow) workflowStudio.open(workflow)
+              }}
+              onRefresh={tasks.refresh}
+              onOpen={props.onOpenSchedule}
+              onError={props.onError}
             />
           ) : sidebarPanel === 'projects' ? (
             projectsPanel()
@@ -689,6 +810,7 @@ export default function Sidebar(props: SidebarProps) {
           )}
 
           <footer className="sidebar-bottom">
+            <UsageGauge usage={usage} onOpen={props.onOpenUsage} />
             <div className="account-row">
               <div className="user-avatar">
                 <img src={brand.logo} alt="" className="user-avatar-logo" />

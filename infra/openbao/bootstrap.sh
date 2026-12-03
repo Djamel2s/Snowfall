@@ -37,8 +37,16 @@ bao write auth/approle/role/snowfall-api \
   token_bound_cidrs="$BACKEND_CIDR" secret_id_bound_cidrs="$BACKEND_CIDR" \
   secret_id_ttl=720h secret_id_num_uses=0 token_type=service >/dev/null
 
+# Sauvegarde du KMS (RUNBOOK § 52) : instantané quotidien, rien d'autre. Sans lui,
+# perdre ce volume rendrait illisibles toutes les données et toutes les sauvegardes.
+bao policy write snowfall-snapshot "$HERE/snowfall-snapshot.hcl"
+bao write auth/approle/role/snowfall-backup   token_policies=snowfall-snapshot   token_ttl=15m token_max_ttl=15m   token_bound_cidrs="$BACKEND_CIDR" secret_id_bound_cidrs="$BACKEND_CIDR"   secret_id_ttl=720h secret_id_num_uses=0 token_type=service >/dev/null
+
 umask 077
 mkdir -p "$OUT"
 bao read -field=role_id auth/approle/role/snowfall-api/role-id > "$OUT/role_id"
 bao write -f -field=secret_id auth/approle/role/snowfall-api/secret-id > "$OUT/secret_id"
+bao read -field=role_id auth/approle/role/snowfall-backup/role-id > "$OUT/backup_role_id"
+bao write -f -field=secret_id auth/approle/role/snowfall-backup/secret-id > "$OUT/backup_secret_id"
 echo "AppRole prêt : $OUT/role_id et $OUT/secret_id (à transmettre à l'API, puis effacer d'ici)."
+echo "Sauvegarde du KMS : $OUT/backup_role_id et $OUT/backup_secret_id (secrets du service backup, puis effacer d'ici)."

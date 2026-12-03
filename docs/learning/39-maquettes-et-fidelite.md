@@ -92,9 +92,65 @@ avertissement. Désormais : une erreur dans le flux est levée, et un flux qui s
 termine sans « raison de fin » (Gemini en donne toujours une) est une
 interruption. Le test reproduit le flux réel.
 
-## 5. À retenir
+## 5. Retour d'usage : ce que le premier essai réel a montré (22 novembre)
+
+- **Aperçu à moitié écrit.** La carte s'ouvrait pendant que le modèle écrivait
+  encore : le panneau gardait une maquette incomplète, figée. On voyait « de
+  nouveaux trucs » en revenant. Correction : le lecteur Markdown sait qu'un
+  bloc n'est pas encore refermé ; la carte affiche alors « Création en cours ·
+  N écrans » et ne s'ouvre pas ; le panneau s'ouvre de lui-même à la fin. Le
+  test e2e coupe la réponse en deux pour le vérifier.
+- **Une roue dentée à la place de « ⋯ ».** La consigne ne listait que 28
+  icônes ; le modèle prenait la plus proche, et une icône inconnue devenait un
+  « i ». Correction : 70 icônes, des synonymes (`comment` → bulle), et un test
+  qui vérifie que chaque icône promise dans la consigne existe dans le kit.
+  Quand deux fichiers doivent rester d'accord, un test les compare.
+- **Des avatars vides.** Le kit met maintenant les initiales et une couleur
+  stable par personne (`data-name`, ou le nom écrit à côté) ; les images
+  d'exemple ont un dégradé ; bouton `fab`, `stories`, `actions`, `gallery`.
+- **La consigne de qualité** : 3 à 5 écrans, contenu réaliste, chaque bouton
+  fait quelque chose, structure type pour mobile et ordinateur.
+- **Un vrai téléphone** : barre d'état (9:41, réseau, wifi, batterie) qui prend
+  la couleur du haut de l'écran, îlot, barre d'accueil, boutons latéraux.
+  L'écran est une colonne non positionnée : les fenêtres restent visibles après
+  un défilement.
+- **Le bon nom** : « Maquette Pulse » vient de l'application (data-title de la
+  racine, sinon sa marque), jamais du premier écran (« Fil d'actualité »).
+- **Une carte qui ressemble à une maquette** : la miniature est un vrai rendu,
+  dans le même cadre isolé que le panneau (mode `thumb` : sans barre d'outils,
+  jamais cliquable). Pas de capture d'écran stockée : rien de plus à protéger.
+
+### Pourquoi une maquette était « horrible » (Tinder, ordinateur)
+
+On a regénéré la même demande avec le même modèle et la même consigne, puis
+rendu le HTML en capture (banc jetable) : la seule façon de corriger un rendu,
+c'est de le **voir**. Diagnostic :
+- le modèle redessinait tout en `style="…"` (largeurs, marges, `display:none`) :
+  il écrasait le kit, et ses fenêtres ne s'ouvraient plus ;
+- les photos étaient des fonds gris ;
+- le kit n'avait pas les briques de ce genre d'app, alors le modèle bricolait.
+
+Corrections, dans l'esprit « le modèle décrit, le kit garantit » :
+- le kit ne garde du `style` que l'habillage (couleurs, graisse, alignement,
+  variables) ; la mise en page reste la sienne ;
+- nouvelles briques : photo avec texte par-dessus (`img tall` + `overlay`),
+  boutons ronds colorés, zone centrale, logo, bulles de discussion ;
+- petit écran : une barre latérale de contenu passe sous le contenu principal.
+
+Même jour, « ce n'est pas un ordinateur » : le modèle avait posé la barre latérale
+sans `.layout` et inventé des balises (`<list>`, `<item>`). Le kit ne devinait pas :
+tout s'empilait. Désormais, une barre latérale met son voisin à côté où qu'elle soit,
+une balise inventée devient la brique du même nom, et c'est le kit (pas le modèle)
+qui marque le lien de l'écran courant. Leçon : un format qu'un modèle écrit doit
+**tolérer les variantes**, pas seulement accepter la forme parfaite.
+
+Limite honnête : le modèle gratuit le plus léger reste faible en design ; avec
+un modèle plus fort, le même kit donne de bien meilleures maquettes.
+
+## 6. À retenir
 
 1. Pour faire produire quelque chose de beau à un modèle : un kit qu'il décrit, pas du code qu'il invente.
 2. Le contenu d'un modèle s'affiche comme une donnée, nettoyée ; seul notre code s'exécute.
 3. Ce qu'une consigne n'obtient pas, un contrôle le mesure et le signale.
 4. Une « réussite » trop courte est un signal : regarder ce qui a été produit.
+5. Un contenu en cours d'écriture n'est pas un résultat : ne pas le montrer comme tel.

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { activityCounts, currentStep, formatDuration, foundBy, readCitation, stepTree, uniqueHosts } from '../src/lib/activity'
+import { stepDetail, stepSentence } from '../src/lib/activity-text'
 import { parseInline } from '../src/lib/markdown'
 import { locatePassage } from '../src/lib/document-view'
 import type { AgentStep } from '../src/lib/api'
@@ -31,6 +32,14 @@ describe('Activité : citations, provenance, fil des étapes', () => {
     assert.deepEqual(tree[0]!.children.map((child) => child.id), ['d1/k1', 'd1/w'])
     assert.equal(currentStep(steps)!.id, 'd1/w')
     assert.deepEqual(activityCounts(steps).agents, new Set(['RH']))
+  })
+
+  it('préparation des outils (découverte progressive) : une phrase simple, sans nom technique, pas comptée comme action', () => {
+    const t = (key: string) => key
+    const steps = [step('p', 'load_tools', { summary: 'mcp_jira_eval0c_list_issues' }), step('m', 'mcp_jira_eval0c_list_issues')]
+    assert.equal(stepSentence(steps[0]!, t as never, new Map()), 'activity.prepareTools')
+    assert.equal(stepDetail(steps[0]!), null)
+    assert.equal(activityCounts(steps).actions, 1)
   })
 
   it('provenance : la première étape qui a trouvé chaque source ; sous-agents ignorés (autre numérotation)', () => {

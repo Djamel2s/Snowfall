@@ -1,0 +1,1 @@
+ALTER TABLE "agent_schedules" DROP CONSTRAINT "agent_schedules_target_check", ADD CONSTRAINT "agent_schedules_target_check" CHECK (("workflow_id" IS NULL) <> ("conversation_id" IS NULL) AND ("agent_id" IS NULL OR "workflow_id" IS NULL));

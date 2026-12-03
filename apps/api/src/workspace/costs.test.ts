@@ -1,9 +1,44 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { priceOf, pricesOf, spendOf } from "./costs.js";
-import { checkBudget, checkQuota, defaultSettings, type UsageSummary } from "./settings.js";
+import { priceOf, pricesOf, responseEuros, spendOf, toolCost } from "./costs.js";
+import { checkBudget, checkQuota, defaultSettings, memberBudgetOf, memberUsage, type UsageSummary } from "./settings.js";
 
 const prices = { models: { "mistral:mistral-large-latest": { input: 2, output: 6 }, "mistral:*": { input: 0.1, output: 0.3 } }, tools: { image: 0.04 } };
+
+describe("Consommation par membre (administrateur)", () => {
+  it("jetons et euros de chaque membre ; outils seuls comptés ; modèle sans tarif signalé", () => {
+    const rows = memberUsage(
+      new Map([
+        ["u1", [{ provider: "mistral" as const, model: "mistral-large-latest", inputTokens: 1_000_000, outputTokens: 500_000 }]],
+        ["u2", [{ provider: "openai" as const, model: "gpt-x", inputTokens: 10, outputTokens: 0 }]],
+      ]),
+      new Map([
+        ["u1", { image: 2 }],
+        ["u3", { image: 1 }],
+      ]),
+      prices,
+    );
+    const byId = Object.fromEntries(rows.map((row) => [row.userId, row]));
+    // 1 × 2 € + 0,5 × 6 € + 2 images à 0,04 €.
+    assert.deepEqual(byId.u1, { userId: "u1", tokens: 1_500_000, euros: 5.08, unpriced: false });
+    assert.deepEqual(byId.u2, { userId: "u2", tokens: 10, euros: 0, unpriced: true });
+    assert.deepEqual(byId.u3, { userId: "u3", tokens: 0, euros: 0.04, unpriced: false });
+  });
+});
+
+describe("Coût d'une réponse : ses outils", () => {
+  it("appels au tarif de l'outil, comme la dépense du mois ; sans tarif : 0 € ; rien d'appelé : rien ; valeurs absurdes ignorées", () => {
+    assert.deepEqual(toolCost({ image: 2, code: 1 }, prices), { calls: { image: 2, code: 1 }, euros: 0.08 });
+    assert.equal(toolCost({ image: 2, code: 1 }, prices)!.euros, spendOf([], { image: 2, code: 1 }, prices).tools);
+    assert.equal(toolCost({}, prices), undefined);
+    assert.equal(toolCost(undefined, prices), undefined);
+    assert.deepEqual(toolCost({ web: -3, image: 1.5, code: 2 } as never, prices), { calls: { code: 2 }, euros: 0 });
+    // Ce que la réponse a coûté : jetons (sauf clé personnelle : absents) plus outils.
+    assert.equal(responseEuros({ euros: 2, tools: { calls: { image: 1 }, euros: 0.04 } }), 2.04);
+    assert.equal(responseEuros({ tools: { calls: { image: 1 }, euros: 0.04 } }), 0.04);
+    assert.equal(responseEuros({}), 0);
+  });
+});
 
 describe("Coûts en euros", () => {
   it("tarif du modèle, sinon du fournisseur ; local gratuit ; externe sans tarif : inconnu", () => {
@@ -54,5 +89,24 @@ describe("Coûts en euros", () => {
     // Avant chaque réponse : après les plafonds de jetons.
     const summary: UsageSummary = { period: "2026-11-01", total: { inputTokens: 0, outputTokens: 0 }, byProvider: {}, mine: { inputTokens: 0, outputTokens: 0 }, ...usage(0, 10) };
     assert.deepEqual(checkQuota(settings, summary, "mistral"), { allowed: false, reason: "member_budget_exceeded" });
+  });
+
+  it("budget propre à un membre : remplace le défaut, plus haut, plus bas, illimité ou 0 €", () => {
+    const spent = (mine: number, memberBudget?: number | null): Pick<UsageSummary, "spend" | "memberBudget"> => ({
+      spend: { organization: { euros: mine, tokens: mine, tools: 0, unpriced: [] }, mine: { euros: mine, tokens: mine, tools: 0, unpriced: [] } },
+      ...(memberBudget !== undefined ? { memberBudget } : {}),
+    });
+    const settings = { ...defaultSettings, memberMonthlyBudget: 20 };
+    assert.deepEqual(checkBudget(settings, spent(25)), { allowed: false, reason: "member_budget_exceeded" });
+    // Exception plus haute (équipe data) : 25 € passent.
+    assert.deepEqual(checkBudget(settings, spent(25, 50)), { allowed: true });
+    // Plus basse : bloqué avant le défaut.
+    assert.deepEqual(checkBudget(settings, spent(6, 5)), { allowed: false, reason: "member_budget_exceeded" });
+    // Illimité pour cette personne, même au-delà du défaut.
+    assert.deepEqual(checkBudget(settings, spent(1_000, null)), { allowed: true });
+    // 0 € : plus rien aux frais de l'organisation, même sans défaut.
+    assert.deepEqual(checkBudget(defaultSettings, spent(0, 0)), { allowed: false, reason: "member_budget_exceeded" });
+    assert.equal(memberBudgetOf(settings, {}), 20);
+    assert.equal(memberBudgetOf(settings, { memberBudget: null }), null);
   });
 });

@@ -34,9 +34,89 @@ export type SandboxResult = {
 export type SkillRunFile = { path: string; content: string } | { path: string; data: string };
 export type SkillRun = { files: SkillRunFile[]; entry: string; args: string[] };
 
+/**
+ * Appel d'outil demandé par le code (Mode code), et la réponse renvoyée au code.
+ * `group` : appels envoyés ENSEMBLE par parallel() (voir bridgeDispatcher).
+ */
+export type BridgeCall = { id: number; name: string; args: unknown; group?: { id: number; size: number } };
+export type BridgeReply = { content: string; isError: boolean };
+
+/** Appels d'un groupe (parallel()), au plus. */
+export const MAX_GROUP_CALLS = 10;
+
+/** Groupe lu dans un événement du bac à sable : deux entiers bornés, sinon aucun. */
+export function bridgeGroup(event: { group?: unknown; size?: unknown }): BridgeCall["group"] | null | undefined {
+  if (event.group === undefined && event.size === undefined) return undefined;
+  const { group, size } = event;
+  if (!Number.isSafeInteger(group) || (group as number) < 1 || !Number.isSafeInteger(size) || (size as number) < 2 || (size as number) > MAX_GROUP_CALLS) return null;
+  return { id: group as number, size: size as number };
+}
+
+export const GROUP_REFUSED = "Appel refusé : un groupe d'appels (parallel) est en cours, ou ce groupe est invalide.";
+
+/**
+ * Répartit les appels du code, un par un et dans l'ordre (le code attend ses
+ * réponses). Partagé par le vrai canal et celui du banc : ils ne peuvent pas diverger.
+ *
+ * Appels groupés (parallel() côté Python) : les réponses d'un groupe ne partent
+ * qu'une fois TOUS ses appels reçus. Le code ne peut donc rien avoir lu d'un
+ * appel du groupe quand il écrit les autres : leurs arguments sont fixés avant
+ * toute lecture, comme les appels parallèles du modèle. Tant qu'un groupe est
+ * ouvert, tout autre appel est refusé SANS être exécuté : sinon le code pourrait
+ * lire une réponse isolée et s'en servir pour compléter le groupe.
+ */
+export function bridgeDispatcher(onCall: (call: BridgeCall) => Promise<BridgeReply>, send: (id: number, reply: BridgeReply) => Promise<void>) {
+  let queue = Promise.resolve();
+  let open: { id: number; size: number; held: [number, BridgeReply][] } | null = null;
+  const closed = new Set<number>();
+  const run = (call: BridgeCall) => onCall(call).catch(() => ({ content: `${call.name} : échec de l'exécution.`, isError: true }));
+  const refuse = (id: number) => send(id, { content: GROUP_REFUSED, isError: true });
+  return {
+    dispatch(call: BridgeCall) {
+      queue = queue.then(async () => {
+        const group = call.group;
+        // Groupe hors bornes (champs illisibles) : refusé, jamais exécuté.
+        if (group && (!Number.isSafeInteger(group.id) || group.id < 1 || !Number.isSafeInteger(group.size) || group.size < 2 || group.size > MAX_GROUP_CALLS)) return refuse(call.id);
+        if (!group) {
+          if (open) return refuse(call.id);
+          return send(call.id, await run(call));
+        }
+        if (!open && !closed.has(group.id)) open = { id: group.id, size: group.size, held: [] };
+        if (!open || open.id !== group.id || open.size !== group.size || open.held.some(([id]) => id === call.id)) return refuse(call.id);
+        open.held.push([call.id, await run(call)]);
+        if (open.held.length < open.size) return;
+        const done = open;
+        closed.add(done.id);
+        open = null;
+        for (const [id, reply] of done.held) await send(id, reply);
+      });
+    },
+    /** Tous les appels reçus ont été traités (avant de rendre le résultat de l'exécution). */
+    idle: () => queue,
+  };
+}
+
+export type BridgeOptions = {
+  timeoutSeconds: number;
+  signal: AbortSignal;
+  /** Outils que le code peut appeler (le bac à sable refuse tout autre nom). */
+  tools: string[];
+  /** Appels au plus pendant l'exécution. */
+  maxCalls: number;
+  /** Exécute un appel (côté API : droits, quotas, règle de deux) ; la réponse retourne au code. */
+  onCall: (call: BridgeCall) => Promise<BridgeReply>;
+};
+
 export interface CodeSandbox {
   run(code: string, options: { timeoutSeconds: number; signal: AbortSignal; skill?: SkillRun | undefined }): Promise<SandboxResult>;
+  /** Mode code : le code appelle des outils pendant qu'il tourne (absent : bac à sable sans pont). */
+  runWithTools?(code: string, options: BridgeOptions): Promise<SandboxResult>;
 }
+
+/** Délai total d'une exécution en Mode code (attente des outils comprise ; le temps CPU reste borné à CODE_SECONDS). */
+export const BRIDGE_WALL_SECONDS = 180;
+/** Réponse d'outil renvoyée au code, au plus (le bac à sable borne aussi). */
+export const BRIDGE_REPLY_CHARS = 100_000;
 
 /** Bac à sable par socket Unix (aucun port réseau ouvert). */
 export class UnixSocketSandbox implements CodeSandbox {
@@ -76,6 +156,111 @@ export class UnixSocketSandbox implements CodeSandbox {
               reject(new Error("SANDBOX_INVALID_RESPONSE"));
             }
           });
+        },
+      );
+      request.on("timeout", () => request.destroy(new Error("SANDBOX_TIMEOUT")));
+      request.on("error", reject);
+      request.end(body);
+    });
+  }
+
+  /**
+   * Mode code. La réponse du bac à sable est un flux d'événements, un JSON par
+   * ligne : « start » (identifiant de l'exécution), « call » (un appel d'outil
+   * demandé par le code : on l'exécute puis on renvoie le résultat par
+   * POST /reply), et enfin « result ». Le bac à sable reste sans réseau : c'est
+   * l'API qui appelle les outils, avec ses contrôles.
+   */
+  runWithTools(code: string, options: BridgeOptions): Promise<SandboxResult> {
+    const body = JSON.stringify({ code, timeoutSeconds: options.timeoutSeconds, bridge: { tools: options.tools, maxCalls: options.maxCalls } });
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const fail = (error: Error) => {
+        if (settled) return;
+        settled = true;
+        request.destroy();
+        reject(error);
+      };
+      const request = http.request(
+        {
+          ...this.endpoint,
+          path: "/run",
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) },
+          timeout: (BRIDGE_WALL_SECONDS + 30) * 1000,
+          signal: options.signal,
+        },
+        (response) => {
+          if (response.statusCode !== 200) {
+            response.resume();
+            return fail(new Error(response.statusCode === 429 ? "SANDBOX_BUSY" : `SANDBOX_${response.statusCode}`));
+          }
+          let run: string | null = null;
+          let buffered = "";
+          let size = 0;
+          // Les appels sont traités un par un, dans l'ordre (le code attend chaque réponse).
+          const dispatcher = bridgeDispatcher(options.onCall, (id, reply) => (run ? this.reply(run, id, reply, options.signal).catch(() => undefined) : Promise.resolve()));
+          const handle = (line: string) => {
+            let event: { type?: string; run?: unknown; id?: unknown; name?: unknown; args?: unknown } & Record<string, unknown>;
+            try {
+              event = JSON.parse(line) as typeof event;
+            } catch {
+              return fail(new Error("SANDBOX_INVALID_RESPONSE"));
+            }
+            if (event.type === "start" && typeof event.run === "string" && /^[a-f0-9]{32}$/.test(event.run)) {
+              run = event.run;
+            } else if (event.type === "call" && run && typeof event.id === "number" && typeof event.name === "string") {
+              const group = bridgeGroup(event as { group?: unknown; size?: unknown });
+              // Champs de groupe illisibles : l'appel est refusé (jamais traité comme isolé).
+              dispatcher.dispatch({ id: event.id, name: event.name, args: event.args ?? {}, ...(group ? { group } : group === null ? { group: { id: 0, size: 0 } } : {}) });
+            } else if (event.type === "error") {
+              fail(new Error("SANDBOX_500"));
+            } else if (event.type === "result") {
+              const { type: _type, ...result } = event;
+              void dispatcher.idle().then(() => {
+                if (settled) return;
+                settled = true;
+                resolve(result as unknown as SandboxResult);
+              });
+            } else {
+              fail(new Error("SANDBOX_INVALID_RESPONSE"));
+            }
+          };
+          response.setEncoding("utf8");
+          response.on("data", (chunk: string) => {
+            size += chunk.length;
+            if (size > 20 * 1024 * 1024) return fail(new Error("SANDBOX_RESPONSE_TOO_LARGE"));
+            buffered += chunk;
+            let index: number;
+            while ((index = buffered.indexOf("\n")) !== -1) {
+              const line = buffered.slice(0, index).trim();
+              buffered = buffered.slice(index + 1);
+              if (line) handle(line);
+            }
+          });
+          response.on("end", () => {
+            if (buffered.trim()) handle(buffered.trim());
+            void dispatcher.idle().then(() => fail(new Error("SANDBOX_INVALID_RESPONSE")));
+          });
+          response.on("error", (error) => fail(error));
+        },
+      );
+      request.on("timeout", () => fail(new Error("SANDBOX_TIMEOUT")));
+      request.on("error", (error) => fail(error));
+      request.end(body);
+    });
+  }
+
+  /** Réponse d'un outil, renvoyée au code qui l'attend (même socket, requête à part). */
+  private reply(run: string, id: number, reply: BridgeReply, signal: AbortSignal): Promise<void> {
+    const content = reply.content.length > BRIDGE_REPLY_CHARS ? `${reply.content.slice(0, BRIDGE_REPLY_CHARS)}\n[… résultat tronqué]` : reply.content;
+    const body = JSON.stringify({ run, id, content, isError: reply.isError });
+    return new Promise((resolve, reject) => {
+      const request = http.request(
+        { ...this.endpoint, path: "/reply", method: "POST", headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) }, timeout: 30_000, signal },
+        (response) => {
+          response.resume();
+          response.on("end", () => (response.statusCode === 204 ? resolve() : reject(new Error(`SANDBOX_${response.statusCode}`))));
         },
       );
       request.on("timeout", () => request.destroy(new Error("SANDBOX_TIMEOUT")));
@@ -268,7 +453,7 @@ function inputNumbers(file: SkillRunFile): number[] {
 /** Identifiants des fichiers produits pendant une réponse (pour les rattacher à son message). */
 export function generatedFileIds(turns: { role: string; name?: string; data?: unknown }[]) {
   return turns.flatMap((turn) =>
-    turn.role === "tool" && (turn.name === "run_code" || turn.name === "run_skill_script" || turn.name === "generate_image") && turn.data && typeof turn.data === "object" && Array.isArray((turn.data as { files?: unknown }).files)
+    turn.role === "tool" && (turn.name === "run_code" || turn.name === "run_code_with_tools" || turn.name === "run_skill_script" || turn.name === "generate_image") && turn.data && typeof turn.data === "object" && Array.isArray((turn.data as { files?: unknown }).files)
       ? ((turn.data as { files: unknown[] }).files.filter((id): id is string => typeof id === "string"))
       : [],
   );

@@ -175,7 +175,7 @@ export function createGoogleModel(model: string, settings: ProviderSettings): Ch
             signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
             body: JSON.stringify({
               // Début de requête stable (prompt système, puis historique) : le cache implicite de Gemini s'applique.
-              systemInstruction: { parts: [{ text: buildSystemPrompt(chat.instructions, chat.summary, chat.memories, chat.profile) }] },
+              systemInstruction: { parts: [{ text: buildSystemPrompt(chat.instructions, chat.summary, chat.memories, chat.profile, chat.components) }] },
               contents: toGeminiContents(conversationTurns(chat)),
               ...(chat.tools?.length ? { tools: toGeminiTools(chat.tools) } : {}),
               generationConfig: {

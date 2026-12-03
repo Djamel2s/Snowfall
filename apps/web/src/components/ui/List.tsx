@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from 'react'
-import { ArrowLeft, Check, LayoutGrid, List, Plus, Search } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { ArrowLeft, Check, LayoutGrid, List, MoreHorizontal, Plus, Search } from 'lucide-react'
 import type { CatalogView } from '../../lib/catalog-view'
 import { useI18n } from '../../lib/i18n'
 
@@ -49,7 +50,8 @@ export function ListSection({ label, actions, children, ariaLabel }: { label: st
   return (
     <section className="list-section" aria-label={ariaLabel ?? label}>
       <div className="sidebar-section-label list-section-head">
-        <span>{label.toUpperCase()}</span>
+        {/* Majuscules par le style : dans un studio, le titre garde sa casse (comme les autres sections). */}
+        <span className="list-section-title">{label}</span>
         {actions && <span className="list-section-actions">{actions}</span>}
       </div>
       {children}
@@ -104,12 +106,105 @@ export function ListRow({ icon, title, subtitle, label, tooltip, onClick, select
   )
 }
 
-/** Bouton d'action d'une ligne (révélé au survol, comme « ⋯ » d'une conversation). */
-export function RowAction({ label, onClick, children, armed, title, expanded, onBlur }: { label: string; onClick: () => void; children: ReactNode; armed?: boolean; title?: string; expanded?: boolean; onBlur?: () => void }) {
+/** Une entrée du menu « ⋯ ». danger : demande une confirmation (second clic). */
+export type MenuEntry = { label: string; icon: ReactNode; onSelect: () => void; danger?: boolean; checked?: boolean }
+
+/**
+ * Menu « ⋯ » d'une ligne, d'une tuile ou d'une fiche : toutes les actions au même
+ * endroit (comme pour une conversation), au lieu d'une rangée d'icônes.
+ * Fermé par un clic ailleurs ou Échap ; une suppression se confirme d'un second clic.
+ * Le menu s'ouvre au premier plan (rendu au niveau de la page, pas coupé par un
+ * panneau qui défile), à droite du bouton, ou à gauche s'il n'y a pas la place.
+ */
+export function RowMenu({ label, items, className }: { label: string; items: (MenuEntry | false | null | undefined)[]; className?: string }) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const [armed, setArmed] = useState<string | null>(null)
+  const [place, setPlace] = useState<{ left: number; top: number } | null>(null)
+  const root = useRef<HTMLSpanElement>(null)
+  const menu = useRef<HTMLSpanElement>(null)
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const position = () => {
+      const anchor = root.current?.getBoundingClientRect()
+      const box = menu.current
+      if (!anchor || !box) return
+      const margin = 8
+      const gap = 6
+      const width = box.offsetWidth
+      const height = box.offsetHeight
+      let left = anchor.right + gap
+      if (left + width > window.innerWidth - margin) left = Math.max(margin, anchor.left - gap - width)
+      const top = Math.max(margin, Math.min(anchor.top, window.innerHeight - margin - height))
+      setPlace({ left, top })
+    }
+    position()
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, true)
+    return () => {
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position, true)
+    }
+  }, [open, armed])
+
+  useEffect(() => {
+    if (!open) return
+    const close = (event: PointerEvent | KeyboardEvent) => {
+      const inside = root.current?.contains(event.target as Node) || menu.current?.contains(event.target as Node)
+      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !inside) {
+        setOpen(false)
+        setArmed(null)
+      }
+    }
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', close)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('keydown', close)
+    }
+  }, [open])
+
+  // Photo, nom, partage… se changent dans « Modifier » (le formulaire de création, pré-rempli).
+  const entries = items.filter((item): item is MenuEntry => Boolean(item))
+  if (entries.length === 0) return null
+
   return (
-    <button type="button" className={`conversation-delete${armed ? ' armed' : ''}`} aria-label={label} title={title ?? label} aria-expanded={expanded} onBlur={onBlur} onClick={onClick}>
-      {children}
-    </button>
+    <span className={`row-menu${open ? ' open' : ''}${className ? ` ${className}` : ''}`} ref={root}>
+      <button type="button" className="conversation-delete" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => (setOpen(!open), setArmed(null), setPlace(null))}>
+        <MoreHorizontal size={15} />
+      </button>
+      {open &&
+        createPortal(
+        <span
+          ref={menu}
+          className="conversation-menu row-menu-pop"
+          role="menu"
+          aria-label={label}
+          style={{ left: place?.left ?? 0, top: place?.top ?? 0, visibility: place ? 'visible' : 'hidden' }}
+        >
+          {entries.map((entry) => (
+            <button
+              key={entry.label}
+              type="button"
+              role={entry.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+              aria-checked={entry.checked}
+              className={entry.danger ? `danger${armed === entry.label ? ' armed' : ''}` : undefined}
+              onClick={() => {
+                if (entry.danger && armed !== entry.label) return setArmed(entry.label)
+                setOpen(false)
+                setArmed(null)
+                entry.onSelect()
+              }}
+            >
+              {entry.icon}
+              <span>{entry.danger && armed === entry.label ? t('common.confirm') : entry.label}</span>
+            </button>
+          ))}
+        </span>,
+        document.body,
+      )}
+    </span>
   )
 }
 

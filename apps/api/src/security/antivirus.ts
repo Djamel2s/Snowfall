@@ -1,4 +1,5 @@
 import net from "node:net";
+import tls from "node:tls";
 
 // Analyse antivirus des fichiers reçus par ClamAV (démon clamd, protocole
 // INSTREAM sur TCP). Le fichier est transmis en mémoire, jamais écrit sur
@@ -17,7 +18,8 @@ export class ScannerUnavailableError extends Error {
   }
 }
 
-export type ClamdConfig = { host: string; port: number; timeoutMs: number };
+/** tls : clamd derrière son mandataire TLS (certificat vérifié par l'autorité interne). */
+export type ClamdConfig = { host: string; port: number; timeoutMs: number; tls?: boolean | undefined; ca?: Buffer | undefined };
 
 const CHUNK = 64 * 1024;
 
@@ -26,7 +28,9 @@ export class ClamdScanner implements MalwareScanner {
 
   scan(bytes: Buffer): Promise<ScanResult> {
     return new Promise((resolve, reject) => {
-      const socket = net.connect({ host: this.config.host, port: this.config.port });
+      const socket = this.config.tls
+        ? tls.connect({ host: this.config.host, port: this.config.port, servername: this.config.host, minVersion: "TLSv1.3", ...(this.config.ca ? { ca: this.config.ca } : {}) })
+        : net.connect({ host: this.config.host, port: this.config.port });
       let response = "";
       let settled = false;
       const finish = (error: Error | null, result?: ScanResult) => {
@@ -57,7 +61,7 @@ export class ClamdScanner implements MalwareScanner {
         return finish(new ScannerUnavailableError("REFUSED"));
       }
 
-      socket.on("connect", () => {
+      socket.on(this.config.tls ? "secureConnect" : "connect", () => {
         // Commande préfixée « z » : terminée par un octet nul.
         socket.write("zINSTREAM\0");
         for (let offset = 0; offset < bytes.length; offset += CHUNK) {

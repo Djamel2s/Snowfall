@@ -1,4 +1,5 @@
 import type { MessageSource } from "./store.js";
+import type { ToolCost } from "../workspace/costs.js";
 
 // Activité d'une réponse : ce que l'agent a fait (étapes, durées, ce que chaque
 // étape a trouvé), gardée avec la réponse pour être relue ensuite. Jamais le
@@ -32,6 +33,26 @@ export type MessageActivity = {
   steps: ActivityStep[];
   /** Toutes les sources consultées (citées ou non), sans leur texte. */
   consulted: MessageSource[];
+  /** Consommation de la réponse (jetons du modèle) et son coût au tarif du moment. */
+  usage?: ResponseUsage;
+};
+
+export type ResponseUsage = {
+  inputTokens: number;
+  outputTokens: number;
+  /** Coût en euros au tarif du moment ; absent : modèle externe sans tarif, ou clé personnelle. */
+  euros?: number;
+  /** Payée par la clé personnelle du membre (hors budget de l'organisation). */
+  personal?: true;
+  /** Le fournisseur n'a pas compté (réponse arrêtée) : estimation. */
+  estimated?: true;
+  /** Ce que le modèle recevait en plus des messages (estimation) : consignes et outils. */
+  context?: { system: number; tools: number };
+  /**
+   * Outils appelés pour cette réponse (sous-agents et mode code compris) et leur coût.
+   * Toujours à la charge de l'organisation, même avec une clé personnelle pour le modèle.
+   */
+  tools?: ToolCost;
 };
 
 export const ACTIVITY_MAX_STEPS = 80;

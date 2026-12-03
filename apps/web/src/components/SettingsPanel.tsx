@@ -221,6 +221,7 @@ export default function SettingsPanel({ preferences, onPreferencesChange, onPref
         {usage ? (
           <>
             <Meter label={t('settings.usageOrg')} used={tokensOf(usage.usage.total)} limit={monthly} />
+            {usage.limits.memberMonthly ? <Meter label={t('settings.myTokens')} used={tokensOf(usage.usage.mine)} limit={usage.limits.memberMonthly} /> : null}
             {providerIds
               .filter((id) => usage.usage.byProvider[id] || usage.limits.providers[id])
               .map((id) => (

@@ -60,12 +60,32 @@ export function exposureOf(turns: ChatTurn[]): Exposure {
         exposure.untrusted = true;
         exposure.sensitive = true;
       }
-      if (UNTRUSTED_RESULT(turn.name)) exposure.untrusted = true;
-      if (SENSITIVE_RESULT(turn.name)) exposure.sensitive = true;
-      if (isMcp(turn.name)) connectors.add(turn.name);
+      // Mode code : la sortie du programme vaut les résultats des outils qu'il a appelés.
+      for (const name of [turn.name, ...innerCalls(turn)]) {
+        if (UNTRUSTED_RESULT(name)) exposure.untrusted = true;
+        if (SENSITIVE_RESULT(name)) exposure.sensitive = true;
+        if (isMcp(name)) connectors.add(name);
+      }
     }
   }
   return connectors.size ? { ...exposure, connectors: [...connectors] } : exposure;
+}
+
+/** Outils appelés par un programme en Mode code (réussis), d'après sa transcription. */
+function innerCalls(turn: { name: string; data?: unknown }): string[] {
+  if (turn.name !== "run_code_with_tools" || typeof turn.data !== "object" || turn.data === null) return [];
+  const calls = (turn.data as { calls?: unknown }).calls;
+  return Array.isArray(calls) ? calls.filter((name): name is string => typeof name === "string") : [];
+}
+
+/** Exposition après la lecture réussie du résultat d'un outil (Mode code : appel par appel). */
+export function exposureAfter(exposure: Exposure, name: string): Exposure {
+  const connectors = isMcp(name) ? [...new Set([...(exposure.connectors ?? []), name])] : exposure.connectors;
+  return {
+    untrusted: exposure.untrusted || UNTRUSTED_RESULT(name),
+    sensitive: exposure.sensitive || SENSITIVE_RESULT(name),
+    ...(connectors?.length ? { connectors } : {}),
+  };
 }
 
 /** Union de deux expositions (réponse en cours + celle héritée par un sous-agent). */
@@ -99,10 +119,21 @@ function outboundPreview(tool: AgentTool, args: unknown): ToolPreview {
  */
 export function gateOutbound(tools: AgentTool[], exposure: Exposure | undefined): AgentTool[] {
   if (!exposure || !isExposed(exposure)) return tools;
+  return tools.map((tool) => (needsConsent(tool, exposure, tools) ? { ...tool, access: "write", preview: (args) => outboundPreview(tool, args) } : tool));
+}
+
+/**
+ * Règle de deux pour UN appel : sortant, depuis une réponse exposée, et pas un simple
+ * retour vers le seul connecteur déjà lu. Même règle pour un appel direct (accord
+ * demandé) et pour un appel du Mode code (refusé : le programme ne peut pas demander).
+ * `tools` : tous les outils de la réponse (pour retrouver le connecteur de chaque lecture).
+ */
+export function needsConsent(tool: AgentTool, exposure: Exposure | undefined, tools: AgentTool[]): boolean {
+  if (!isOutbound(tool.name) || !isExposed(exposure)) return false;
   // Connecteurs d'où viennent les données lues ; un nom inconnu compte comme une source à part.
-  const origins = new Map(tools.flatMap((tool) => (tool.origin ? [[tool.name, tool.origin] as const] : [])));
-  const sources = new Set((exposure.connectors ?? []).map((name) => origins.get(name) ?? `?${name}`));
+  const origins = new Map(tools.flatMap((item) => (item.origin ? [[item.name, item.origin] as const] : [])));
+  const sources = new Set((exposure!.connectors ?? []).map((name) => origins.get(name) ?? `?${name}`));
   // Retour vers le seul connecteur déjà lu, sans autre donnée interne : rien ne change de mains.
-  const sameConnector = (tool: AgentTool) => !exposure.sensitive && tool.origin !== undefined && sources.size === 1 && sources.has(tool.origin);
-  return tools.map((tool) => (isOutbound(tool.name) && !sameConnector(tool) ? { ...tool, access: "write", preview: (args) => outboundPreview(tool, args) } : tool));
+  const sameConnector = !exposure!.sensitive && tool.origin !== undefined && sources.size === 1 && sources.has(tool.origin);
+  return !sameConnector;
 }

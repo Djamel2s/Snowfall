@@ -58,7 +58,7 @@ export function createMistralModel(model: string, settings: ProviderSettings): C
       const llm = clientFor(request.generation);
       const runnable = request.tools?.length ? llm.bindTools(toMistralTools(request.tools)) : llm;
       const stream = await runnable.stream(
-        [new SystemMessage(buildSystemPrompt(request.instructions, request.summary, request.memories, request.profile)), ...toMistralMessages(conversationTurns(request))],
+        [new SystemMessage(buildSystemPrompt(request.instructions, request.summary, request.memories, request.profile, request.components)), ...toMistralMessages(conversationTurns(request))],
         { signal: signal ? AbortSignal.any([signal, timeout]) : timeout },
       );
 

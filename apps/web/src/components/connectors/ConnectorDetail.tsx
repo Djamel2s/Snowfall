@@ -3,8 +3,9 @@ import { ArrowLeft, Check, Link2, LoaderCircle, Pencil, Trash2, Unlink } from 'l
 import { api, ApiError, type CatalogConnector, type McpDiscoveredTool, type McpServer } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import ConnectorLogo from '../ConnectorLogo'
-import { IconPicker } from '../ui/EntityIcon'
+import { RowMenu } from '../ui/List'
 import ToolPicker from './ToolPicker'
+import ConnectorFeatures from './ConnectorFeatures'
 import { defaultAccess, initialMode, presetChoices, type ToolChoices } from './tool-choices'
 
 type Props = {
@@ -14,6 +15,8 @@ type Props = {
   connected: boolean
   onBack: () => void
   onChanged: (server: McpServer | null) => void
+  /** « ⋯ » → Modifier : photo et nom. */
+  onEdit: () => void
   onConnectedChange: (connected: boolean) => void
   onError: (message: string) => void
 }
@@ -31,14 +34,13 @@ const host = (url?: string) => {
  * Administrateur : ajouté → connexion avec son compte (si OAuth) → outils
  * choisis → prêt. Membre : se connecter / se déconnecter.
  */
-export default function ConnectorDetail({ server, entry, isAdmin, connected, onBack, onChanged, onConnectedChange, onError }: Props) {
+export default function ConnectorDetail({ server, entry, isAdmin, connected, onBack, onChanged, onEdit, onConnectedChange, onError }: Props) {
   const { t } = useI18n()
   const [tools, setTools] = useState<McpDiscoveredTool[] | null>(null)
   const [mode, setMode] = useState<'read' | 'all' | 'custom'>('read')
   const [choices, setChoices] = useState<ToolChoices>({})
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [armed, setArmed] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
 
   const oauth = server.auth === 'oauth'
@@ -132,22 +134,32 @@ export default function ConnectorDetail({ server, entry, isAdmin, connected, onB
       </button>
 
       <header className="connector-detail-head">
-        {isAdmin ? (
-          <IconPicker
-            image={server.icon}
-            fallback={<ConnectorLogo icon={entry?.icon ?? null} color={entry?.color ?? '#475569'} name={server.name} size={44} />}
-            size={44}
-            disabled={busy}
-            onChange={(icon) => void act(async () => onChanged(await api.setMcpServerIcon(server.id, icon)))}
-            onError={onError}
-          />
-        ) : (
-          <ConnectorLogo icon={entry?.icon ?? null} color={entry?.color ?? '#475569'} name={server.name} size={44} image={server.icon} />
-        )}
+        <ConnectorLogo icon={entry?.icon ?? null} color={entry?.color ?? '#475569'} name={server.name} size={44} image={server.icon} />
         <div>
           <h3>{server.name}</h3>
           <p>{entry?.description ?? host(server.url)}</p>
         </div>
+        {/* Administrateur : modifier, outils, suppression, dans « ⋯ » en haut à droite. */}
+        {isAdmin && (
+          <RowMenu
+            className="head-menu"
+            label={t('menu.more', { name: server.name })}
+            items={[
+              { label: t('common.edit'), icon: <Pencil size={14} />, onSelect: onEdit },
+              !pending && !editing && server.status !== 'disabled' && (!oauth || connected) && { label: t('connectors.editTools'), icon: <Pencil size={14} />, onSelect: () => setEditing(true) },
+              {
+                label: t('common.delete'),
+                icon: <Trash2 size={14} />,
+                danger: true,
+                onSelect: () =>
+                  void act(async () => {
+                    await api.deleteMcpServer(server.id)
+                    onChanged(null)
+                  }),
+              },
+            ]}
+          />
+        )}
       </header>
 
       {isAdmin && (
@@ -219,6 +231,8 @@ export default function ConnectorDetail({ server, entry, isAdmin, connected, onB
             {oauth ? t('connectors.state.readyConnected') : t('connectors.state.ready')}
           </p>
           <p className="settings-hint">{t('connectors.state.readyHint', { count: server.tools.length })}</p>
+          {/* Ce que le connecteur permet, fonctionnalité par fonctionnalité. */}
+          <ConnectorFeatures tools={server.tools} />
           {oauth && (
             <button
               type="button"
@@ -240,12 +254,6 @@ export default function ConnectorDetail({ server, entry, isAdmin, connected, onB
 
       {isAdmin && (
         <div className="connector-admin">
-          {!pending && !editing && server.status !== 'disabled' && (!oauth || connected) && (
-            <button type="button" className="settings-secondary" onClick={() => setEditing(true)}>
-              <Pencil size={13} />
-              {t('connectors.editTools')}
-            </button>
-          )}
           {!pending && (
             <label className="settings-row settings-switch">
               <span>{t('connectors.enabled')}</span>
@@ -259,22 +267,6 @@ export default function ConnectorDetail({ server, entry, isAdmin, connected, onB
               />
             </label>
           )}
-          <button
-            type="button"
-            className={`settings-secondary connector-delete${armed ? ' armed' : ''}`}
-            aria-label={armed ? t('connectors.confirmDelete', { name: server.name }) : t('mcp.delete', { name: server.name })}
-            onBlur={() => setArmed(false)}
-            onClick={() => {
-              if (!armed) return setArmed(true)
-              void act(async () => {
-                await api.deleteMcpServer(server.id)
-                onChanged(null)
-              })
-            }}
-          >
-            <Trash2 size={13} />
-            {armed ? t('connectors.confirmDeleteShort') : t('common.delete')}
-          </button>
           <p className="settings-hint">{t('connectors.address', { host: host(server.url) })}</p>
         </div>
       )}

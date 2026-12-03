@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { mockApi } from './mock-api'
+import { menuAction, mockApi } from './mock-api'
 
 // Fiche d'un connecteur dans la barre latérale étroite : tout reste visible,
 // rien ne déborde ; la suppression (deux clics) part sans corps JSON vide.
@@ -34,9 +34,10 @@ test('fiche : outils personnalisés sans débordement, boutons visibles', async 
     await control.scrollIntoViewIfNeeded()
     await expect(control).toBeInViewport()
   }
-  const remove = card.getByRole('button', { name: 'Supprimer Zapier' })
-  await remove.scrollIntoViewIfNeeded()
-  await expect(remove).toBeInViewport()
+  // Les actions de la fiche (photo, outils, suppression) : « ⋯ » en haut à droite, visible.
+  const actions = card.getByRole('button', { name: "Plus d'actions : Zapier" })
+  await actions.scrollIntoViewIfNeeded()
+  await expect(actions).toBeInViewport()
   await card.screenshot({ path: test.info().outputPath('fiche.png') })
 })
 
@@ -45,8 +46,7 @@ test('supprimer depuis la fiche : deux clics, la requête passe (pas de corps JS
   const card = await addZapier(page)
   await expect.poll(() => api.mcpServers.length).toBe(1)
   await expect(card.getByRole('radio', { name: /Lecture seule/ })).toBeVisible()
-  await card.getByRole('button', { name: 'Supprimer Zapier' }).click()
-  await card.getByRole('button', { name: 'Confirmer la suppression de Zapier' }).click()
+  await menuAction(card, 'Zapier', 'Supprimer', { confirm: true })
   await expect.poll(() => api.mcpServers.length).toBe(0)
   await expect(page.getByRole('region', { name: "Connecteurs de l'organisation" })).toContainText('Aucun connecteur')
   expect(api.emptyJsonBodies).toEqual([])

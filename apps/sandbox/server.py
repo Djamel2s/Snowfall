@@ -58,6 +58,26 @@ MEMORY_BYTES = 1536 * 1024 * 1024
 MPL_CACHE = "/opt/mpl"
 SHARED_TMP = "/var/tmp"
 
+# Mode code : le code appelle des outils PENDANT qu'il tourne. Il écrit chaque
+# appel (un JSON par ligne) dans un tube réservé à son exécution ; ce serveur
+# vérifie le nom (liste fixée par l'API pour CETTE exécution) et le nombre
+# d'appels, puis le transmet à l'API dans le flux de la réponse. L'API exécute
+# l'outil (droits, quotas, règle de deux) et renvoie le résultat par POST
+# /reply, que ce serveur écrit dans le second tube, lu par le code. Le code ne
+# touche ni au socket (groupe réservé) ni au réseau (il n'y en a pas).
+BRIDGE_TOOL = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+MAX_BRIDGE_TOOLS = 64
+MAX_BRIDGE_CALLS = 50
+# Délai total (attente des outils comprise) ; le temps CPU reste borné par MAX_SECONDS.
+BRIDGE_WALL_SECONDS = 180
+MAX_CALL_LINE = 256 * 1024
+MAX_REPLY_CHARS = 110_000
+MAX_REPLY_BYTES = 512 * 1024
+RUN_ID = re.compile(r"^[a-f0-9]{32}$")
+# Exécutions en Mode code en cours : identifiant → tube des réponses.
+BRIDGES = {}
+BRIDGES_LOCK = threading.Lock()
+
 # Fichiers rendus à l'utilisateur : types connus seulement, jamais d'exécutable.
 MEDIA_TYPES = {
     ".png": "image/png",
@@ -294,7 +314,143 @@ def parse_skill(body):
     return {"files": prepared, "entry": entry, "args": args}
 
 
-def run(code, seconds, uid, skill=None):
+def parse_bridge(body):
+    """Outils appelables et nombre d'appels du Mode code ; None si absent, ValueError si invalide."""
+    if "bridge" not in body:
+        return None
+    bridge = body["bridge"]
+    if not isinstance(bridge, dict):
+        raise ValueError("bridge")
+    tools, calls = bridge.get("tools"), bridge.get("maxCalls")
+    if not isinstance(tools, list) or not 0 < len(tools) <= MAX_BRIDGE_TOOLS or any(not isinstance(name, str) or not BRIDGE_TOOL.match(name) for name in tools):
+        raise ValueError("tools")
+    if not isinstance(calls, int) or isinstance(calls, bool) or not 0 < calls <= MAX_BRIDGE_CALLS:
+        raise ValueError("maxCalls")
+    return {"tools": sorted(set(tools)), "maxCalls": calls}
+
+
+def answer(bridge, content, is_error, call_id=None):
+    """Réponse au code (une ligne JSON). False si le code n'écoute plus."""
+    line = (json.dumps({"id": call_id, "content": content, "isError": is_error}) + "\n").encode("utf-8")
+    with bridge["lock"]:
+        if bridge["answers"] is None:
+            return False
+        try:
+            write_all(bridge["answers"], line)
+            return True
+        except OSError:
+            return False
+
+
+def write_all(fd, data):
+    view = memoryview(data)
+    while view:
+        written = os.write(fd, view)
+        view = view[written:]
+
+
+MAX_GROUP_CALLS = 10
+GROUP_OPEN = "Appel refusé : un groupe d'appels (parallel) est en cours, ou ce groupe est invalide."
+
+
+def group_of(call):
+    """(identifiant, taille) d'un appel groupé ; None : appel isolé ; False : champs invalides."""
+    group, size = call.get("group"), call.get("size")
+    if group is None and size is None:
+        return None
+    ints = all(isinstance(value, int) and not isinstance(value, bool) for value in (group, size))
+    if not ints or group < 1 or not 2 <= size <= MAX_GROUP_CALLS:
+        return False
+    return (group, size)
+
+
+def pump_calls(calls_fd, bridge, emit, state):
+    """Lit les appels du code ; les valides partent vers l'API, les autres sont refusés ici."""
+    with os.fdopen(calls_fd, "rb") as reader:
+        while True:
+            line = reader.readline(MAX_CALL_LINE + 1)
+            if not line:
+                return
+            if len(line) > MAX_CALL_LINE or not line.endswith(b"\n"):
+                # Appel démesuré : plus rien n'est lu (le code attend jusqu'au délai, puis est tué).
+                answer(bridge, "Appel trop long.", True)
+                state["violation"] = True
+                return
+            try:
+                call = json.loads(line)
+            except ValueError:
+                call = None
+            valid = (
+                isinstance(call, dict)
+                and isinstance(call.get("id"), int)
+                and not isinstance(call.get("id"), bool)
+                and isinstance(call.get("name"), str)
+                and isinstance(call.get("args", {}), dict)
+            )
+            if not valid:
+                answer(bridge, "Appel invalide.", True)
+                continue
+            group = group_of(call)
+            if group is False:
+                answer(bridge, "Groupe d'appels invalide.", True, call["id"])
+                continue
+            # Groupe (parallel()) : gardé ici jusqu'au dernier appel, vérifié ENTIER, puis
+            # transmis en entier ou refusé en entier (jamais à moitié : l'API attendrait un
+            # appel qui ne viendra pas). Tant qu'un groupe est ouvert, aucun autre appel.
+            opened = state.get("group")
+            if group is None:
+                if opened is not None:
+                    answer(bridge, GROUP_OPEN, True, call["id"])
+                    continue
+                batch = [call]
+            else:
+                if opened is None and group[0] not in state.setdefault("closed", set()):
+                    opened = state["group"] = {"id": group[0], "size": group[1], "calls": []}
+                if opened is None or opened["id"] != group[0] or opened["size"] != group[1] or any(item["id"] == call["id"] for item in opened["calls"]):
+                    answer(bridge, GROUP_OPEN, True, call["id"])
+                    continue
+                opened["calls"].append(call)
+                if len(opened["calls"]) < opened["size"]:
+                    continue
+                batch = opened["calls"]
+                state["group"] = None
+                state["closed"].add(opened["id"])
+            refusal = None
+            for item in batch:
+                if item["name"] not in bridge["tools"]:
+                    refusal = f"Outil inconnu ou non permis : {item['name'][:64]}."
+            if refusal is None and state["calls"] + len(batch) > bridge["maxCalls"]:
+                refusal = f"Limite de {bridge['maxCalls']} appels atteinte pour cette exécution."
+            if refusal is not None:
+                for item in batch:
+                    answer(bridge, refusal, True, item["id"])
+                continue
+            for item in batch:
+                state["calls"] += 1
+                with bridge["lock"]:
+                    bridge["pending"].add(item["id"])
+                event = {"type": "call", "id": item["id"], "name": item["name"], "args": item.get("args", {})}
+                if group is not None:
+                    event.update({"group": group[0], "size": group[1]})
+                if not emit(event):
+                    # L'API ne lit plus : l'exécution sera arrêtée.
+                    state["gone"] = True
+                    return
+
+
+def close_link(link):
+    """Fin d'une exécution en Mode code : plus aucune réponse ne peut lui parvenir."""
+    with BRIDGES_LOCK:
+        for key in [key for key, value in BRIDGES.items() if value is link]:
+            BRIDGES.pop(key)
+    with link["lock"]:
+        if link["answers"] is not None:
+            os.close(link["answers"])
+            link["answers"] = None
+
+
+def run(code, seconds, uid, skill=None, bridge=None, emit=None):
+    link = None
     workdir = os.path.join(WORK_ROOT, uuid.uuid4().hex)
     os.mkdir(workdir, 0o700)
     # Fichiers internes privés eux aussi.
@@ -347,17 +503,58 @@ def run(code, seconds, uid, skill=None):
         # Dossier cédé à l'utilisateur de l'emplacement, fermé à tous les autres
         # (ce serveur compris : il relit les résultats par collect()).
         os.chown(workdir, uid, uid)
-        process = subprocess.Popen(
-            command,
-            env=clean_env(workdir),
-            stdin=subprocess.DEVNULL,
-            stdout=stdout,
-            stderr=stderr,
-            preexec_fn=limits(seconds, uid, workdir),
-            close_fds=True,
-        )
+        env = clean_env(workdir)
+        pass_fds = ()
+        link = None
+        if bridge:
+            # Deux tubes propres à l'exécution : appels (code → serveur), réponses (serveur → code).
+            calls_r, calls_w = os.pipe()
+            answers_r, answers_w = os.pipe()
+            run_id = uuid.uuid4().hex
+            link = {"tools": set(bridge["tools"]), "maxCalls": bridge["maxCalls"], "answers": answers_w, "lock": threading.Lock(), "pending": set()}
+            state = {"calls": 0, "gone": False, "violation": False}
+            env["SNOWFALL_TOOLS_FDS"] = f"{calls_w},{answers_r}"
+            env["SNOWFALL_TOOLS"] = ",".join(bridge["tools"])
+            pass_fds = (calls_w, answers_r)
+            with BRIDGES_LOCK:
+                BRIDGES[run_id] = link
+            if not emit({"type": "start", "run": run_id}):
+                state["gone"] = True
         try:
-            exit_code = process.wait(timeout=seconds + 2)
+            process = subprocess.Popen(
+                command,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=stdout,
+                stderr=stderr,
+                preexec_fn=limits(seconds, uid, workdir),
+                close_fds=True,
+                pass_fds=pass_fds,
+            )
+        finally:
+            if bridge:
+                # Les extrémités du code ne restent ouvertes que chez lui.
+                os.close(calls_w)
+                os.close(answers_r)
+        pump = None
+        if bridge:
+            pump = threading.Thread(target=pump_calls, args=(calls_r, link, emit, state), daemon=True)
+            pump.start()
+        try:
+            if bridge:
+                # Délai total plus long (attente des outils), arrêt immédiat si l'API ne lit plus.
+                deadline = time.monotonic() + BRIDGE_WALL_SECONDS
+                while True:
+                    try:
+                        exit_code = process.wait(timeout=0.5)
+                        break
+                    except subprocess.TimeoutExpired:
+                        if state["gone"] or time.monotonic() > deadline:
+                            timed_out = True
+                            exit_code = -9
+                            break
+            else:
+                exit_code = process.wait(timeout=seconds + 2)
         except subprocess.TimeoutExpired:
             timed_out = True
             exit_code = -9
@@ -367,6 +564,9 @@ def run(code, seconds, uid, skill=None):
             process.wait()
             stdout.close()
             stderr.close()
+            if bridge:
+                close_link(link)
+                pump.join(timeout=5)
         kill_user(uid)
         return {
             "exitCode": exit_code,
@@ -376,6 +576,8 @@ def run(code, seconds, uid, skill=None):
         }
     finally:
         kill_user(uid)
+        if link is not None:
+            close_link(link)
         remove_as_runner(workdir, uid)
         wipe_shared_tmp(uid)
         kill_user(uid)
@@ -399,6 +601,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(404, {"error": "not_found"})
 
     def do_POST(self):
+        if self.path == "/reply":
+            return self.bridge_reply()
         if self.path != "/run":
             return self.reply(404, {"error": "not_found"})
         length = int(self.headers.get("Content-Length", "0"))
@@ -409,6 +613,10 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 raise ValueError("body")
             skill = parse_skill(body)
+            bridge = parse_bridge(body)
+            # Mode code : un programme seul (pas de script de compétence).
+            if bridge and skill:
+                raise ValueError("bridge")
             code = body.get("code", "") if skill else body["code"]
             seconds = int(body.get("timeoutSeconds", 30))
         except (ValueError, KeyError, TypeError):
@@ -419,12 +627,74 @@ class Handler(BaseHTTPRequestHandler):
         if uid is None:
             return self.reply(429, {"error": "busy"})
         try:
+            if bridge:
+                return self.stream(code, max(1, min(seconds, MAX_SECONDS)), uid, bridge)
             return self.reply(200, run(code, max(1, min(seconds, MAX_SECONDS)), uid, skill))
         except Exception as error:  # noqa: BLE001 - le détail reste dans le journal du conteneur
             print(f"Échec d'exécution : {type(error).__name__}", flush=True)
+            if bridge:
+                return None
             return self.reply(500, {"error": "internal"})
         finally:
             release_slot(uid)
+
+    def stream(self, code, seconds, uid, bridge):
+        """Mode code : réponse en flux, un événement JSON par ligne (start, call…, result)."""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        lock = threading.Lock()
+
+        def emit(event):
+            data = (json.dumps(event) + "\n").encode("utf-8")
+            with lock:
+                try:
+                    self.wfile.write(data)
+                    self.wfile.flush()
+                    return True
+                except OSError:
+                    return False
+
+        try:
+            result = run(code, seconds, uid, None, bridge, emit)
+        except Exception as error:  # noqa: BLE001
+            print(f"Échec d'exécution : {type(error).__name__}", flush=True)
+            emit({"type": "error"})
+            return None
+        emit({"type": "result", **result})
+        return None
+
+    def bridge_reply(self):
+        """Résultat d'un outil, renvoyé par l'API au code qui l'attend."""
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0 or length > MAX_REPLY_BYTES:
+            return self.reply(413, {"error": "too_large"})
+        try:
+            body = json.loads(self.rfile.read(length))
+            run_id, call_id, content, is_error = body["run"], body["id"], body["content"], body["isError"]
+            if not (isinstance(run_id, str) and RUN_ID.match(run_id) and isinstance(call_id, int) and not isinstance(call_id, bool)):
+                raise ValueError("reply")
+            if not isinstance(content, str) or len(content) > MAX_REPLY_CHARS or not isinstance(is_error, bool):
+                raise ValueError("reply")
+        except (ValueError, KeyError, TypeError):
+            return self.reply(400, {"error": "invalid_request"})
+        with BRIDGES_LOCK:
+            bridge = BRIDGES.get(run_id)
+        # Seulement un appel réellement demandé par le code, et une seule fois.
+        if bridge is None:
+            return self.reply(404, {"error": "not_found"})
+        with bridge["lock"]:
+            expected = call_id in bridge["pending"]
+            bridge["pending"].discard(call_id)
+        if not expected:
+            return self.reply(404, {"error": "not_found"})
+        if not answer(bridge, content, is_error, call_id):
+            return self.reply(410, {"error": "gone"})
+        self.send_response(204)
+        self.end_headers()
+        return None
 
     def log_message(self, format, *args):
         # Journal minimal : jamais le code ni ses sorties.

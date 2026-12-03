@@ -5,6 +5,8 @@ import { withTenant, type TenantContext } from "../db/tenant.js";
 import type { PendingApproval, ToolEvent } from "../graph/chat-graph.js";
 import type { Citation } from "../knowledge/service.js";
 import type { ModelSelection, ProviderId } from "../llm/types.js";
+import type { PassStep } from "../workflows/definition.js";
+import type { ToolMeter } from "../workspace/settings.js";
 
 // Un « run » = une réponse d'agent, indépendante de la connexion HTTP qui l'a
 // lancée : elle continue si l'onglet se ferme, se met en pause pour une
@@ -28,8 +30,12 @@ export type RunRequest = {
   role: string;
   /** Sources injectées d'office (modèle sans outils), pour les citer à la fin. */
   sources?: Citation[] | undefined;
-  /** Envoyé par une tâche planifiée ou l'API publique (exclu du Pilotage). */
-  automated?: "schedule" | "api" | undefined;
+  /** Envoyé par une tâche planifiée, l'API publique ou un workflow (exclu du Pilotage). */
+  automated?: "schedule" | "api" | "workflow" | undefined;
+  /** Étape « outil » d'un workflow : l'agent de passage est reconstruit à partir d'elle. */
+  toolStep?: PassStep | undefined;
+  /** Déclenchée par un contenu externe : la réponse démarre exposée (règle de deux). */
+  untrusted?: true | undefined;
   details: Record<string, string | number | boolean>;
 };
 
@@ -42,6 +48,8 @@ export type RunProgress = {
   pending: PendingApproval[];
   /** Début de la réponse (ms), pour la durée affichée avec son activité. */
   startedAt?: number;
+  /** Appels d'outils comptés pendant la réponse (coût affiché avec elle) ; gardé à la reprise après une pause. */
+  toolCalls?: Partial<Record<ToolMeter, number>>;
 };
 
 export type RunRecord = {

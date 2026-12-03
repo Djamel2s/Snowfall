@@ -97,6 +97,7 @@ http://localhost:8025. Production : `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
 
   Chiffrer l'archive (`age`) et la déposer sur un stockage WORM. `--dry-run`
   affiche ce qui serait purgé.
+- **Intégrité** : chaîne d'empreintes vérifiable (`npm run audit:verify`, § 53).
 
 ## 7. En-têtes de sécurité et CSP
 
@@ -208,7 +209,8 @@ déconnexion ailleurs) ferme immédiatement la session Snowfall correspondante.
      1er novembre 2026 ; l'ancienne procédure s'arrêtait à l'étape 1) ;
   3. `SNOWFALL_MASTER_KEY` et l'accès au KMS : sans eux, les données
      restaurées restent chiffrées (vérifié par l'exercice).
-- **Objectifs** : RTO 4 h, RPO 24 h (une sauvegarde par jour). Mesures et
+- **Objectifs** : RTO 4 h, RPO 5 min (journaux archivés chiffrés, § 50 ; 24 h
+  sans eux). Mesures et
   exercices : [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md) § 7,
   [PREUVES.md](PREUVES.md).
 
@@ -548,6 +550,141 @@ déconnexion ailleurs) ferme immédiatement la session Snowfall correspondante.
 - Rotation des clés : la colonne est couverte ; le test de couverture échoue
   si une future colonne chiffrée est oubliée.
 
+## 56. Contrôle avant mise en production
+
+- Sur le serveur, depuis le dépôt : `npm run prod:preflight -w apps/api`
+  (ou `-- chemin/.env`). Lecture seule ; affiche le nom des problèmes, jamais
+  la valeur d'un secret. Code de sortie 1 tant qu'une ligne `BLOQUE` reste.
+- Bloquant : `NODE_ENV`, secrets faibles / copiés de `.env.example` /
+  réutilisés, clé maîtresse, base sans `sslmode=verify-full`, KMS hors AppRole,
+  adresses publiques non HTTPS ou locales, garde-fous désactivés
+  (`ANTIVIRUS=off`, `SANDBOX_REQUIRE_GVISOR=false`, `RATE_LIMIT_MAX`), fichiers
+  de `infra/secrets` absents, sauvegarde sans copie hors site ou sans ses deux
+  clés age, `infra/tls/ca.key` restée sur le serveur, certificat expiré, gVisor
+  absent.
+- Avertissement seulement : certificat qui expire dans moins de 30 jours,
+  Docker injoignable (gVisor non vérifié), pas de SIEM (journal non ancré).
+- Complète les refus de démarrage de l'API (`config.ts`) : elle ne voit ni les
+  fichiers, ni l'hôte, ni `.env.example`.
+- À relancer après chaque changement de configuration, et à garder comme
+  preuve (sortie « Prêt pour la production »).
+
+## 55. Banc de charge (capacité d'une instance)
+
+- `scripts/load-test.sh` : base jetable migrée, faux modèle compatible OpenAI
+  (`scripts/load/fake-llm.mjs`, 200 ms par défaut), la VRAIE API (environnement
+  propre au banc, jamais le `.env` du poste), 150 membres avec chacun son agent
+  et sa clé d'API, puis k6 (`scripts/load/scenario.js`) par l'API publique.
+  Réglages : `LOAD_PEAK` (questions/s au pic, 40), `LOAD_CLIENTS` (150),
+  `LLM_DELAY_MS`, `DATABASE_POOL_MAX` ; `LOAD_PROFILE_OUT=<fichier.cpuprofile>`
+  enregistre un profil CPU de l'API (`node scripts/load/analyse-profile.mjs`).
+- Seuils : moins de 1 % d'erreurs, p95 sous 2 s. Le banc échoue sinon.
+- `RATE_LIMIT_MAX` (limite globale par IP) n'existe que pour le banc : l'API
+  refuse de démarrer en production si elle est définie.
+- Mesure du 20 novembre 2026 (poste Windows de développement, UNE instance,
+  `tsx`, journaux dans un fichier) : **15 questions/s tenues** (p95 499 ms, dont
+  200 ms de faux modèle, 0 erreur) ; à 16/s le fil d'exécution de Node sature
+  (environ 60 ms de CPU par question) et l'attente s'allonge (p95 10,6 s à 40/s,
+  toujours 0 erreur). La base reste presque oisive, aucune attente de verrou (la
+  chaîne d'audit n'est pas le goulot). Un pool de 30 connexions n'aide pas : le
+  défaut (10) suffit. Pour monter : plusieurs instances de l'API (Redis requis
+  pour des limites de débit communes), à remesurer sur la cible Linux.
+- Limite métier constatée : 20 messages par minute **par utilisateur**, y compris
+  par l'API publique (toutes les clés d'une personne partagent ce plafond).
+
+## 54. Exercice de reprise après sinistre complet
+
+- `scripts/dr-drill.sh` enchaîne, dans l'ordre d'une vraie reprise : KMS
+  (`kms-drill.sh`), base depuis la sauvegarde (`restore-drill.sh`), base à un
+  instant précis et réplique (`pitr-drill.sh`), TLS interne (`tls-drill.sh`).
+  Rapport Markdown (`DR_REPORT`) : résultat, temps de reprise de chaque étape et
+  leur somme. Tourne en CI (job `operations`, rapport en artefact 90 jours).
+- Ordre en cas de sinistre réel : 1. machines et réseau ; 2. KMS (§ 52) ;
+  3. base (§ 50 pour un instant précis, sinon § 13) ; 4. `npm run db:setup` puis
+  `npm run db:migrate` ; 5. certificats internes (§ 51, depuis le coffre) ;
+  6. `docker compose up -d` ; 7. `npm run audit:verify` (§ 53) et comparer
+  l'empreinte de tête aux dernières lignes `audit_chain_ok` reçues par Loki.
+- Mesure du 20 novembre 2026 : **40 s** de restauration cumulée (KMS 26 s, base
+  10 s, instant précis 4 s) sur des données d'exercice ; hors provisionnement, et
+  la restauration de la base croît avec sa taille.
+
+## 53. Chaîne d'intégrité du journal d'audit
+
+- Chaque événement reçoit, **dans la base** (déclencheur, pas l'application), un
+  numéro (`seq`), l'empreinte du précédent (`prev_hash`) et la sienne (`hash`,
+  SHA-256 du contenu canonique). Le rôle applicatif ne peut ni choisir ces
+  valeurs, ni relire le contenu, ni modifier quoi que ce soit.
+- Vérification : `npm run audit:verify` (compte de migration) → `ok`, ou la liste
+  des événements modifiés (`tampered`), de la chaîne rompue (`broken`) ou de la
+  fin tronquée (`truncated`). Le service `backup` la refait chaque nuit et écrit
+  `audit_chain_ok seq=… head=…` dans les journaux : cette empreinte, conservée
+  hors de la base (Loki, SIEM), prouve plus tard que l'historique n'a pas été
+  réécrit en entier. Alerte `ChaineAuditRompue` sinon.
+- Purge (§ 6) : par numéro, jamais au milieu de la chaîne ; le premier événement
+  conservé garde l'empreinte de son prédécesseur purgé (vérifiable avec l'archive).
+- Migration `audit_chain` : calcule la chaîne des événements existants.
+
+## 52. Sauvegarde du KMS (OpenBao interne)
+
+- Sans le KMS, toutes les données (et les sauvegardes) sont illisibles : il est
+  sauvegardé chaque nuit par le service `backup` (`infra/backup/kms-snapshot.sh`).
+- Préparation : `infra/openbao/bootstrap.sh` crée la politique
+  `snowfall-snapshot` (lecture de l'instantané seulement) et l'AppRole
+  `snowfall-backup` (jeton de 15 min, limité au réseau interne), et écrit
+  `backup_role_id` et `backup_secret_id` : les copier dans
+  `infra/secrets/kms_backup_role_id` et `kms_backup_secret_id`, puis les effacer
+  du dossier de sortie. Définir `KMS_SNAPSHOT_ADDR=https://openbao:8200`.
+  KMS externe (Vault d'entreprise) : laisser `KMS_SNAPSHOT_ADDR` vide et les deux
+  fichiers vides ; sa sauvegarde relève de son exploitant.
+- **Volume d'OpenBao** : le stockage raft est maintenant dans `/openbao/file`
+  (`/openbao/data` n'existe pas dans l'image : le volume appartenait à root et
+  OpenBao ne pouvait pas écrire, trouvé par l'exercice). Installation existante :
+  arrêter OpenBao, copier le contenu de l'ancien volume dans le nouveau chemin.
+- Restauration (exercée par `scripts/kms-drill.sh`) : OpenBao neuf, initialisé,
+  puis `bao operator raft snapshot restore -force <instantané>` et descellement
+  avec les **clés de descellement d'origine** (au coffre). Une rotation de la clé
+  Transit postérieure au dernier instantané serait perdue : lancer une sauvegarde
+  complète (KMS compris) juste après chaque rotation :
+  `docker compose -f compose.yaml -f compose.prod.yaml run --rm -e BACKUP_RUN_ONCE=true backup`.
+- Le certificat d'OpenBao porte `IP:127.0.0.1` (commandes `bao` lancées dans le
+  conteneur).
+
+## 51. TLS entre les services internes
+
+- `scripts/internal-tls.sh` crée l'autorité interne (`infra/tls/ca.crt`, EC P-256)
+  et un certificat par service : `api`, `openbao`, `postgres` (`db`, `db-replica`),
+  et les mandataires `searxng`, `embeddings`, `reranker`, `clamav`. Il ne remplace
+  jamais un fichier existant (supprimer pour renouveler, 825 jours).
+- **`infra/tls/ca.key` va au coffre** dès la fin du script : elle ne sert qu'à
+  émettre. Clés privées en `0600`, lisibles par l'utilisateur du service.
+- TLS 1.3 seulement. nginx → API (`proxy_ssl_verify`), Prometheus → API,
+  Keycloak → API (déconnexion back-channel), API → PostgreSQL (`hostssl` seulement
+  dans `infra/postgres/pg_hba.conf`), réplique → base, API → ClamAV, SearXNG,
+  TEI. Les services sans TLS natif écoutent sur `127.0.0.1` et un mandataire nginx
+  (`infra/tls-proxy`, même interface réseau) publie le port 8443.
+- Exercice : `scripts/tls-drill.sh` (port en clair fermé, TLS 1.2 et autorité
+  inconnue refusés).
+
+## 50. Restauration à un instant précis (PITR) et réplique
+
+- Image `infra/postgres` (à construire : `docker compose -f compose.yaml -f compose.prod.yaml build db`) :
+  chaque journal (WAL) est chiffré par age **sur la base elle-même** avant d'être
+  archivé (`archive-wal.sh`, au plus toutes les 60 s) ; le service `backup` les
+  copie hors site toutes les 5 min (`WAL_SHIP_SECONDS`) et fait chaque nuit une
+  sauvegarde physique chiffrée (`base.tar.age`, désactivable par
+  `BACKUP_PHYSICAL=false`) en plus du dump logique. RPO : 5 min.
+- Réplique en lecture seule (`db-replica`) : `REPLICA_DB_PASSWORD` dans `.env`,
+  `npm run db:setup` (crée le rôle `snowfall_replica` et le slot), puis le secret
+  `infra/secrets/replica_pgpass` : `db:5432:replication:snowfall_replica:<mot de passe>`.
+  Le rôle `snowfall_backup` reçoit `REPLICATION` (sauvegarde physique).
+- **Promotion** (base principale perdue) : `docker compose exec -u postgres db-replica pg_ctl promote -D /var/lib/postgresql/data`,
+  puis pointer `DATABASE_*_URL` sur `db-replica` et reconstruire une réplique.
+- **Restauration à l'instant T** (exercée par `scripts/pitr-drill.sh`) : volume
+  vide ; `age --decrypt … base.tar.age | tar -x` ; ajouter à `postgresql.auto.conf`
+  `restore_command = 'age --decrypt --identity <clé> --output %p /wal/%f.age'`,
+  `recovery_target_time = '<T>'`, `recovery_target_action = 'promote'` ;
+  `touch recovery.signal` ; démarrer et attendre `pg_is_in_recovery() = false`.
+
 ## 49. Clés d'API des fournisseurs (panneau Modèles)
 
 - Migration `model_keys` (`npm run db:migrate`) : tables `organization_model_keys`
@@ -571,7 +708,10 @@ déconnexion ailleurs) ferme immédiatement la session Snowfall correspondante.
 - Recherche web en développement : Brave et Wikipédia limitent vite un poste
   (« too many requests ») ; Bing, roue de secours de `settings.dev.yml`, renvoie
   parfois n'importe quoi pour un nom rare. Les résultats sans aucun terme de la
-  recherche sont désormais écartés.
+  recherche sont désormais écartés. Un moteur qui refuse est réessayé une fois
+  (`retries: 1`) ; si rien ne revient parce que des moteurs n'ont pas répondu,
+  Snowfall réessaie une fois puis dit à l'agent « recherche indisponible » (jamais
+  « aucun résultat », qui lui ferait conclure que l'information n'existe pas).
 - Contrôle de fidélité : migration `generated_file_review` (colonne `review` de
   `generated_files`, chiffrée, couverte par la rotation). Les nombres à vérifier
   s'affichent sous la carte du fichier ; les fichiers produits avant la migration
@@ -591,7 +731,9 @@ déconnexion ailleurs) ferme immédiatement la session Snowfall correspondante.
 
 - Maquettes : `/artifact/prototype.html` (généré au build, kit intégré) est servi
   par la règle nginx existante `location /artifact/` (mêmes en-têtes, même CSP).
-  Rien à configurer.
+  Rien à configurer. Pendant la génération, la carte affiche « Création en
+  cours » et ne s'ouvre pas ; le panneau s'ouvre à la fin. Icônes du kit et
+  liste de la consigne (`system-prompt.ts`) : gardées d'accord par un test.
 - Contrôle de fidélité : automatique sur les documents Office produits par le
   code ; « chiffres à vérifier » dans l'activité de la réponse. Mesure :
   `npm run agent:eval -- --model … --only studio-presentation,studio-rapport,studio-classeur --sandbox`

@@ -38,10 +38,18 @@ import {
   type SimpleIcon,
 } from 'simple-icons'
 
-// Logos des connecteurs : Simple Icons (CC0), dessinés en SVG par React (CSP
-// respectée). Les marques qui ont demandé leur retrait de Simple Icons
-// (Microsoft, Slack, Canva…) ont une vignette à l'initiale, aux couleurs de la
-// marque : on n'utilise pas un logo sans autorisation.
+import microsoft from '../assets/connectors/microsoft.svg?raw'
+import aws from '../assets/connectors/aws.svg?raw'
+import exa from '../assets/connectors/exa.svg?raw'
+
+// Logos officiels des connecteurs, sans fond :
+// - Simple Icons (CC0) : le tracé officiel, à la couleur de la marque ;
+// - Lobe Icons (MIT, v1.102.0) : logos en couleurs absents de Simple Icons
+//   (Microsoft, AWS, Exa). Fichiers du dépôt, relus (aucun script ni lien) ;
+// - sinon (Slack, Canva, monday.com… : ni dans l'un ni dans l'autre) : l'initiale,
+//   à la couleur de la marque.
+const colorLogos: Record<string, string> = { microsoft, aws, exa }
+
 const icons: Record<string, SimpleIcon> = {
   airtable: siAirtable,
   asana: siAsana,
@@ -81,11 +89,15 @@ const icons: Record<string, SimpleIcon> = {
   zoom: siZoom,
 }
 
-/** Couleur de texte lisible sur une couleur de fond (luminance relative). */
-function contrast(hex: string) {
-  const value = Number.parseInt(hex.slice(1), 16)
+/**
+ * Couleur du logo : celle de la marque, sauf si elle est trop sombre pour un fond
+ * sombre (GitHub, Notion, Vercel…) : alors la couleur du texte (lisible dans les
+ * deux thèmes).
+ */
+function ink(hex: string) {
+  const value = Number.parseInt(hex.replace('#', ''), 16)
   const [r, g, b] = [(value >> 16) & 255, (value >> 8) & 255, value & 255]
-  return 0.299 * r + 0.587 * g + 0.114 * b > 160 ? '#111111' : '#ffffff'
+  return 0.299 * r + 0.587 * g + 0.114 * b < 70 ? 'currentColor' : `#${hex.replace('#', '')}`
 }
 
 export default function ConnectorLogo({ icon, color, name, size = 28, image }: { icon: string | null; color: string; name: string; size?: number; /** Photo choisie par un administrateur : remplace le logo. */ image?: string | null }) {
@@ -96,18 +108,20 @@ export default function ConnectorLogo({ icon, color, name, size = 28, image }: {
       </span>
     )
   }
+  const colored = icon ? colorLogos[icon] : undefined
+  if (colored) {
+    // SVG du dépôt (pas une donnée utilisateur) : inséré tel quel pour que ses parties
+    // en currentColor suivent la couleur du texte.
+    return <span className="connector-logo connector-logo-inline" aria-hidden="true" style={{ fontSize: size }} dangerouslySetInnerHTML={{ __html: colored }} />
+  }
   const found = icon ? icons[icon] : undefined
-  const background = found ? `#${found.hex}` : color
   return (
     <span className="connector-logo" aria-hidden="true">
       <svg viewBox="0 0 24 24" width={size} height={size} role="img">
-        <rect width="24" height="24" rx="6" fill={background} />
         {found ? (
-          <g transform="translate(5 5) scale(0.5833)">
-            <path d={found.path} fill={contrast(background)} />
-          </g>
+          <path d={found.path} fill={ink(found.hex)} />
         ) : (
-          <text x="12" y="16.2" textAnchor="middle" fontSize="11" fontWeight="700" fill={contrast(background)} fontFamily="system-ui, sans-serif">
+          <text x="12" y="19" textAnchor="middle" fontSize="20" fontWeight="800" fill={ink(color)} fontFamily="system-ui, sans-serif">
             {name.slice(0, 1).toUpperCase()}
           </text>
         )}

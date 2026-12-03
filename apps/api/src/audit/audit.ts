@@ -14,8 +14,12 @@ export type AuditEvent = {
   details?: Record<string, string | number | boolean> | undefined;
 };
 
+/** Maillon de la chaîne d'intégrité, posé par la base : numéro d'ordre et empreinte SHA-256. */
+export type AuditChainLink = { seq: number; hash: string };
+
 export interface AuditLog {
-  record(request: FastifyRequest, event: AuditEvent): Promise<void>;
+  /** Renvoie le maillon de la chaîne quand le journal en tient une (base de données). */
+  record(request: FastifyRequest, event: AuditEvent): Promise<AuditChainLink | void>;
 }
 
 /**
@@ -28,13 +32,15 @@ export class PostgresAuditLog implements AuditLog {
     private readonly logger: FastifyBaseLogger,
   ) {}
 
-  async record(request: FastifyRequest, event: AuditEvent) {
+  async record(request: FastifyRequest, event: AuditEvent): Promise<AuditChainLink | void> {
     try {
-      await this.pool.query(
+      // Numéro et empreinte : calculés par la base (déclencheur), relus pour le SIEM.
+      const result = await this.pool.query<{ seq: string; hash: string }>(
         `INSERT INTO audit_events
            (event_type, outcome, actor_user_id, organization_id,
             target_type, target_id, ip, request_id, details)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         RETURNING seq, hash`,
         [
           event.eventType,
           event.outcome,
@@ -47,6 +53,8 @@ export class PostgresAuditLog implements AuditLog {
           event.details ?? {},
         ],
       );
+      const row = result.rows[0];
+      return row ? { seq: Number(row.seq), hash: row.hash } : undefined;
     } catch (error) {
       // L'échec d'écriture d'audit est lui-même un événement de sécurité.
       this.logger.error(
@@ -67,6 +75,8 @@ export type AuditRecord = AuditEvent & {
   ip: string;
   requestId: string;
   source: "snowfall-api";
+  /** Maillon de la chaîne : la copie externe (SIEM) sert de témoin si la base était réécrite. */
+  chain?: AuditChainLink | undefined;
 };
 
 export interface AuditSink {
@@ -84,13 +94,14 @@ export class FanoutAuditLog implements AuditLog {
   ) {}
 
   async record(request: FastifyRequest, event: AuditEvent) {
-    await this.primary.record(request, event);
+    const chain = await this.primary.record(request, event);
     const record: AuditRecord = {
       ...event,
       timestamp: new Date().toISOString(),
       ip: request.ip,
       requestId: request.id,
       source: "snowfall-api",
+      ...(chain ? { chain } : {}),
     };
     for (const sink of this.sinks) {
       try {
@@ -99,6 +110,7 @@ export class FanoutAuditLog implements AuditLog {
         // Un collecteur défaillant ne bloque jamais la requête.
       }
     }
+    return chain;
   }
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { fakeAgent, mockApi } from './mock-api'
+import { fakeAgent, menuAction, mockApi } from './mock-api'
 
 // Parcours : les agents, présentés comme l'historique des conversations
 // (sections, recherche), dupliquer, démarrer une conversation.
@@ -54,7 +54,7 @@ test('dupliquer l’agent d’un collègue : copie modifiable, ouverte dans le s
   await mockApi(page, { agents })
   await openAgents(page)
   const created = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/agents'))
-  await page.getByRole('button', { name: 'Dupliquer Support RH' }).click()
+  await menuAction(page, 'Support RH', 'Dupliquer')
   const body = (await created).postDataJSON() as { name: string; instructions: string; tools: string[] }
   expect(body).toMatchObject({ name: 'Support RH (copie)', instructions: 'Tu es Support RH.', tools: ['search_knowledge'] })
   await expect(page.getByLabel(/Nom/).first()).toHaveValue('Support RH (copie)')
@@ -71,7 +71,7 @@ test('cliquer un agent démarre une conversation avec lui', async ({ page }) => 
 test('studio : réglages des réponses enregistrés avec l’agent', async ({ page }, info) => {
   await mockApi(page, { agents })
   await openAgents(page)
-  await page.getByRole('button', { name: 'Modifier Juriste' }).click()
+  await menuAction(page, 'Juriste', 'Modifier')
   const answers = page.getByRole('group', { name: 'Réponses' })
   await answers.getByRole('radio', { name: 'Précise' }).click()
   await answers.getByRole('radio', { name: 'Concise' }).click()
@@ -81,14 +81,22 @@ test('studio : réglages des réponses enregistrés avec l’agent', async ({ pa
   expect(((await saved).postDataJSON() as { parameters: unknown }).parameters).toEqual({ creativity: 'precise', length: 'concise' })
 })
 
-test('studio : son équipe se choisit directement, l’outil suit', async ({ page }) => {
+test('studio : son équipe — « + » ajoute un agent de la liste, l’outil suit', async ({ page }) => {
   await mockApi(page, { agents, orgTools: ['search_knowledge', 'save_to_knowledge', 'delegate'] })
   await openAgents(page)
-  await page.getByRole('button', { name: 'Modifier Juriste' }).click()
-  const specialists = page.getByRole('group', { name: 'Son équipe' })
+  await menuAction(page, 'Juriste', 'Modifier')
+  const team = page.getByRole('region', { name: 'Son équipe' })
+  await team.getByRole('button', { name: "Ajouter un agent à l'équipe" }).click()
+  const choose = team.getByRole('combobox', { name: "Ajouter un agent à l'équipe" })
   // Un agent ne se consulte pas lui-même.
-  await expect(specialists.getByRole('switch', { name: 'Juriste' })).toHaveCount(0)
-  await specialists.getByRole('switch', { name: 'Support RH' }).check()
+  await expect(choose.locator('option', { hasText: 'Juriste' })).toHaveCount(0)
+  await choose.selectOption({ label: 'Support RH' })
+  await expect(team.getByRole('list').getByText('Support RH')).toBeVisible()
+  // Retiré puis remis : « ⋯ » de la ligne.
+  await menuAction(team, 'Support RH', "Retirer de l'équipe")
+  await expect(team.getByRole('list')).toHaveCount(0)
+  await team.getByRole('button', { name: "Ajouter un agent à l'équipe" }).click()
+  await team.getByRole('combobox', { name: "Ajouter un agent à l'équipe" }).selectOption({ label: 'Support RH' })
   const saved = page.waitForRequest((request) => request.method() === 'PUT' && request.url().includes('/api/agents/'))
   await page.getByRole('button', { name: /Enregistrer/ }).first().click()
   const body = (await saved).postDataJSON() as { tools: string[]; delegates: string[] }
@@ -96,22 +104,31 @@ test('studio : son équipe se choisit directement, l’outil suit', async ({ pag
   expect(body.delegates).toEqual(['agent-supportrh'])
 })
 
-test('studio : ce que l’agent peut faire — une ligne par capacité, écritures signalées', async ({ page }, info) => {
+test('studio : connecteurs en logos qu’on allume, puis ce que l’agent peut faire ; écritures signalées', async ({ page }, info) => {
   await mockApi(page, { agents, mcpOAuth: true, orgTools: ['search_knowledge', 'save_to_knowledge', 'web_search', 'mcp'], platformTools: ['search_knowledge', 'save_to_knowledge', 'web_search', 'mcp'] })
   await openAgents(page)
-  await page.getByRole('button', { name: 'Modifier Juriste' }).click()
-  const can = page.getByRole('region', { name: 'Ce que l’agent peut faire'.replace('’', "'") })
+  await menuAction(page, 'Juriste', 'Modifier')
+  const studio = page.getByRole('form', { name: 'Modifier l’agent' })
+  // Ordre des sections : connecteurs, compétences, bases, puis ce qu'il sait faire.
+  // Relu jusqu'à ce qu'il soit juste : une lecture unique pouvait tomber avant la réponse du serveur.
+  const order = () => studio.locator(':scope > section').evaluateAll((items) => items.map((item) => item.getAttribute('aria-label')).slice(0, 4))
+  await expect.poll(order).toEqual(['Connecteurs', 'Compétences', 'Bases de connaissances', "Ce que l'agent peut faire"])
+
+  const can = page.getByRole('region', { name: "Ce que l'agent peut faire" })
   const builtIn = can.getByRole('group', { name: 'Capacités' })
   await expect(builtIn.getByRole('switch', { name: 'Chercher dans ses documents' })).toBeChecked()
   await expect(builtIn.getByRole('switch', { name: 'Chercher sur le web' })).toBeChecked()
   // Écrire demande l'accord : c'est dit sur la ligne même.
-  await expect(builtIn.locator('label', { hasText: 'Enrichir ses documents' })).toContainText('Vous demande avant d’agir'.replace('’', "'"))
-  // Connecteur choisi directement, sans activer d'abord un outil « Connecteurs ».
-  const connectors = can.getByRole('group', { name: 'Connecteurs' })
-  await connectors.getByRole('switch', { name: 'Jira' }).check()
+  await expect(builtIn.locator('label', { hasText: 'Enrichir ses documents' })).toContainText("Vous demande avant d'agir")
+  // Connecteur : son logo, un clic l'allume (sans activer d'abord un outil « Connecteurs »).
+  const connectors = studio.getByRole('group', { name: 'Connecteurs' })
+  const jira = connectors.getByRole('button', { name: 'Jira' })
+  await expect(jira).toHaveAttribute('aria-pressed', 'false')
+  await jira.click()
+  await expect(jira).toHaveAttribute('aria-pressed', 'true')
   await builtIn.getByRole('switch', { name: 'Chercher sur le web' }).uncheck()
-  await expect(can.getByText('2 activé(s)')).toBeVisible()
-  await can.scrollIntoViewIfNeeded()
+  await expect(can.getByText('1 activé(s)')).toBeVisible()
+  await connectors.scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath('capacites.png') })
   const saved = page.waitForRequest((request) => request.method() === 'PUT' && request.url().includes('/api/agents/'))
   await page.getByRole('button', { name: 'Enregistrer', exact: true }).click()
@@ -120,10 +137,74 @@ test('studio : ce que l’agent peut faire — une ligne par capacité, écritur
   expect(body.mcpServers).toEqual(['mcp-1'])
 })
 
+test('studio : avant la réponse du serveur, aucune section que l’organisation interdit (pas même un instant)', async ({ page }) => {
+  // L'organisation n'autorise pas la délégation : « Son équipe » ne doit jamais s'afficher.
+  await mockApi(page, { agents, orgTools: ['search_knowledge', 'web_search'], platformTools: ['search_knowledge', 'web_search', 'delegate'] })
+  let hold = false
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/organization', async (route) => {
+    if (hold && route.request().method() === 'GET') await gate
+    await route.fallback()
+  })
+  await openAgents(page)
+  hold = true
+  await menuAction(page, 'Juriste', 'Modifier')
+  const studio = page.getByRole('form', { name: 'Modifier l’agent' })
+  await expect(studio).toBeVisible()
+  // Réglages de l'organisation en attente : ni équipe, ni capacités supposées.
+  await expect(studio.getByRole('region', { name: 'Son équipe' })).toHaveCount(0)
+  await expect(studio.getByRole('region', { name: "Ce que l'agent peut faire" })).toHaveCount(0)
+  release()
+  await expect(studio.getByRole('region', { name: "Ce que l'agent peut faire" })).toBeVisible()
+  await expect(studio.getByRole('region', { name: 'Son équipe' })).toHaveCount(0)
+})
+
+test('studio : réglages de l’organisation illisibles, les capacités restent proposées (le serveur filtre à l’enregistrement)', async ({ page }) => {
+  await mockApi(page, { agents })
+  let fail = false
+  await page.route('**/api/organization', async (route) => {
+    if (fail && route.request().method() === 'GET') return route.fulfill({ status: 500, json: { error: 'unavailable' } })
+    await route.fallback()
+  })
+  await openAgents(page)
+  fail = true
+  await menuAction(page, 'Juriste', 'Modifier')
+  await expect(page.getByRole('region', { name: "Ce que l'agent peut faire" })).toBeVisible()
+})
+
+test('studio : supprimer l’agent depuis « ⋯ », en deux clics', async ({ page }) => {
+  await mockApi(page, { agents })
+  await openAgents(page)
+  await menuAction(page, 'Juriste', 'Modifier')
+  const studio = page.getByRole('form', { name: 'Modifier l’agent' })
+  const removed = page.waitForRequest((request) => request.method() === 'DELETE' && request.url().includes('/api/agents/'))
+  await menuAction(studio, 'Juriste', 'Supprimer', { confirm: true })
+  await removed
+  await expect(studio).toHaveCount(0)
+})
+
+test('agents : « ⋯ » complet ; supprimer le mien, pas celui d’un collègue', async ({ page }) => {
+  await mockApi(page, { agents })
+  await openAgents(page)
+  // Celui d'un collègue : discuter, dupliquer… mais pas supprimer.
+  await page.getByRole('button', { name: "Plus d'actions : Support RH", exact: true }).click()
+  const other = page.getByRole('menu', { name: "Plus d'actions : Support RH" })
+  await expect(other.getByRole('menuitem', { name: 'Nouvelle conversation' })).toBeVisible()
+  await expect(other.getByRole('menuitem', { name: 'Supprimer' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(other).toHaveCount(0)
+
+  const removed = page.waitForRequest((request) => request.method() === 'DELETE' && request.url().endsWith('/api/agents/agent-juriste'))
+  await menuAction(page, 'Juriste', 'Supprimer', { confirm: true })
+  await removed
+  await expect(page.getByRole('button', { name: 'Juriste', exact: true })).toHaveCount(0)
+})
+
 test('studio : « Enregistrer et tester » ouvre une conversation avec l’agent', async ({ page }) => {
   await mockApi(page, { agents })
   await openAgents(page)
-  await page.getByRole('button', { name: 'Modifier Juriste' }).click()
+  await menuAction(page, 'Juriste', 'Modifier')
   const saved = page.waitForRequest((request) => request.method() === 'PUT' && request.url().includes('/api/agents/'))
   const created = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/conversations'))
   await page.getByRole('button', { name: 'Enregistrer et tester' }).click()

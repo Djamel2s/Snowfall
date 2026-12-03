@@ -7,6 +7,8 @@ import { createAppServer } from "../server.js";
 import { createFakeConversationStore } from "../testing/fakes.js";
 import type { MemberStore } from "../workspace/members.js";
 import { defaultSettings, type OrganizationSettings, type SettingsStore, type UsageSummary } from "../workspace/settings.js";
+import { localAllowedHosts } from "../config.js";
+import { checkLocalUrl, localFetch } from "./local-endpoints.js";
 import { guardedFetch, MAX_CUSTOM_PROVIDERS, MemoryCustomProviderStore, splitCustomModel, type CustomEndpoint } from "./custom-providers.js";
 import { MemoryModelKeyStore } from "./keys.js";
 import { ProviderRegistry, ProviderUnavailableError, type ProviderAdapter } from "./registry.js";
@@ -56,7 +58,7 @@ const endpoint = (id: string, apiKey?: string): CustomEndpoint => ({ id, name: "
 
 const usage = (): UsageSummary => ({ period: "2026-11-01", total: { inputTokens: 0, outputTokens: 0 }, byProvider: {}, mine: { inputTokens: 0, outputTokens: 0 } });
 
-function setup(initial: Partial<OrganizationSettings> = {}) {
+function setup(initial: Partial<OrganizationSettings> = {}, localAllowedHosts?: string[]) {
   const events: AuditEvent[] = [];
   const conversations = createFakeConversationStore();
   const providers = new MemoryCustomProviderStore();
@@ -82,6 +84,7 @@ function setup(initial: Partial<OrganizationSettings> = {}) {
     modelProviders: providers,
     settings: store,
     members: {} as MemberStore,
+    ...(localAllowedHosts ? { localAllowedHosts } : {}),
   });
   const as = (user: AuthenticatedUser) => (current = user);
   const add = (user: AuthenticatedUser, payload: Record<string, unknown>) => {
@@ -226,10 +229,10 @@ describe("Fournisseurs personnalisés : routes", () => {
     assert.deepEqual({ name: item?.name, models: item?.models, baseUrl: item?.baseUrl, hint: item?.hint }, { name: "Routeur", models: 1, baseUrl: URL_A, hint: "9876" });
 
     const seen = (await view(member)).custom[0];
-    assert.deepEqual(Object.keys(seen ?? {}).sort(), ["allowed", "id", "models", "name"]);
+    assert.deepEqual(Object.keys(seen ?? {}).sort(), ["allowed", "icon", "id", "kind", "models", "name"]);
 
     const audit = events.find((event) => event.eventType === "model_provider.create" && event.outcome !== "failure");
-    assert.deepEqual(audit?.details, { name: "Routeur", host: "router.example.com", models: 1, key: true });
+    assert.deepEqual(audit?.details, { name: "Routeur", kind: "custom", host: "router.example.com", models: 1, key: true });
     assert.ok(!JSON.stringify(events).includes(SECRET) && !JSON.stringify(events).includes("9876"));
   });
 
@@ -295,5 +298,150 @@ describe("Fournisseurs personnalisés : routes", () => {
     assert.notEqual(answer.statusCode, 200);
     assert.equal(used.length, 1);
     assert.ok(events.some((event) => event.eventType === "model_provider.remove"));
+  });
+});
+
+describe("Fournisseurs personnalisés : photo", () => {
+  const PHOTO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==";
+
+  it("un administrateur la pose et la retire ; tout le monde la voit ; un membre ou une autre organisation : refusé", async () => {
+    const { add, app, as, view, events } = setup();
+    const created = await add(admin, { name: "Routeur", baseUrl: URL_A, apiKey: SECRET });
+    const id = (created.json().custom as { id: string }[])[0]!.id;
+    const put = (icon: string | null) => app.inject({ method: "PUT", url: `/organization/model-providers/${id}/icon`, headers: { origin: ORIGIN }, payload: { icon } });
+
+    as(admin);
+    const set = await put(PHOTO);
+    assert.equal(set.statusCode, 200);
+    assert.equal((set.json().custom as { icon: string | null }[])[0]!.icon, PHOTO);
+    assert.equal((await view(member)).custom[0]!.icon, PHOTO);
+    assert.ok(events.some((event) => event.eventType === "model_provider.icon" && event.details?.icon === "set"));
+
+    // Pas une image (SVG, script, texte) : refusé.
+    as(admin);
+    assert.equal((await put("data:image/svg+xml;base64,PHN2Zy8+")).statusCode, 400);
+    assert.equal((await put("javascript:alert(1)")).statusCode, 400);
+
+    as(member);
+    assert.equal((await put(null)).statusCode, 403);
+    as(outsider);
+    assert.equal((await put(null)).statusCode, 404);
+    assert.equal((await view(admin)).custom[0]!.icon, PHOTO);
+
+    as(admin);
+    assert.equal(((await put(null)).json().custom as { icon: string | null }[])[0]!.icon, null);
+  });
+
+  it("renommer : administrateur seulement, nom valide, dans son organisation ; journalisé", async () => {
+    const { add, app, as, view, events } = setup();
+    const created = await add(admin, { name: "Routeur", baseUrl: URL_A, apiKey: SECRET });
+    const id = (created.json().custom as { id: string }[])[0]!.id;
+    const put = (name: unknown) => app.inject({ method: "PUT", url: `/organization/model-providers/${id}/name`, headers: { origin: ORIGIN }, payload: { name } });
+
+    as(admin);
+    const renamed = await put("  Routeur interne  ");
+    assert.equal(renamed.statusCode, 200);
+    assert.equal((renamed.json().custom as { name: string }[])[0]!.name, "Routeur interne");
+    assert.ok(events.some((event) => event.eventType === "model_provider.rename"));
+    for (const name of ["", "   ", "x".repeat(61), 42]) assert.equal((await put(name)).statusCode, 400);
+
+    as(member);
+    assert.equal((await put("Piraté")).statusCode, 403);
+    as(outsider);
+    assert.equal((await put("Piraté")).statusCode, 404);
+    assert.equal((await view(admin)).custom[0]!.name, "Routeur interne");
+  });
+});
+
+// Serveurs locaux (Ollama, LM Studio, vLLM…) ajoutés depuis l'interface : adresse
+// privée, donc seulement un hôte de la liste blanche de la plateforme (anti-SSRF).
+const LOCAL_URL = "http://localhost:11434/v1";
+
+describe("Serveurs locaux : liste blanche", () => {
+  it("checkLocalUrl : hôte de la liste (tout port, ou port exact), normalisé ; le reste refusé", () => {
+    assert.equal(checkLocalUrl(`${LOCAL_URL}/`, ["localhost"]), LOCAL_URL);
+    assert.equal(checkLocalUrl("http://gpu.lan:8000/v1", ["gpu.lan:8000"]), "http://gpu.lan:8000/v1");
+    assert.throws(() => checkLocalUrl("http://gpu.lan:9000/v1", ["gpu.lan:8000"]), /HOST_NOT_ALLOWED/);
+    // Réseau interne hors liste : métadonnées du cloud, autre machine, nom approchant.
+    for (const raw of ["http://169.254.169.254/latest", "http://10.0.0.5:11434/v1", "http://localhost.evil.com/v1", "http://127.0.0.2:11434/v1"]) {
+      assert.throws(() => checkLocalUrl(raw, ["localhost", "127.0.0.1"]), /HOST_NOT_ALLOWED/, raw);
+    }
+    for (const raw of ["ftp://localhost/v1", "http://user:pass@localhost/v1", "http://localhost/v1?x=1", "http://localhost/v1#f", "pas une adresse"]) {
+      assert.throws(() => checkLocalUrl(raw, ["localhost"]), /INVALID_URL/, raw);
+    }
+    // Aucune liste (production par défaut) : fonction coupée.
+    assert.throws(() => checkLocalUrl(LOCAL_URL, []), /LOCAL_DISABLED/);
+  });
+
+  it("localFetch : hôte revérifié à chaque appel, aucune redirection suivie", async () => {
+    const calls: { url: string; redirect: RequestInit["redirect"] }[] = [];
+    const fetcher = localFetch(["localhost"], (async (input: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(input), redirect: init?.redirect });
+      return new Response("{}");
+    }) as typeof fetch);
+    await fetcher(`${LOCAL_URL}/models`);
+    await assert.rejects(fetcher("http://169.254.169.254/latest/meta-data"), /HOST_NOT_ALLOWED/);
+    assert.deepEqual(calls, [{ url: `${LOCAL_URL}/models`, redirect: "error" }]);
+  });
+});
+
+describe("Serveurs locaux : configuration", () => {
+  it("LOCAL_LLM_ALLOWED_HOSTS : localhost en développement, rien en production, liste lue et vérifiée", () => {
+    assert.deepEqual(localAllowedHosts(undefined, false), ["localhost", "127.0.0.1", "host.docker.internal"]);
+    assert.deepEqual(localAllowedHosts(undefined, true), []);
+    assert.deepEqual(localAllowedHosts(" GPU.lan:8000 , ollama ", true), ["gpu.lan:8000", "ollama"]);
+    assert.deepEqual(localAllowedHosts("", true), []);
+    assert.deepEqual(localAllowedHosts(" ", false), ["localhost", "127.0.0.1", "host.docker.internal"]);
+    assert.throws(() => localAllowedHosts("http://x", true), /hôte invalide/);
+  });
+});
+
+describe("Serveurs locaux : routes", () => {
+  it("ajout par un administrateur : publié sous « local », servi par ce serveur, compté comme local", async () => {
+    const { add, ask, view, used, recorded, events } = setup({}, ["localhost"]);
+    const created = await add(admin, { name: "Ollama", kind: "local", baseUrl: `${LOCAL_URL}/` });
+    assert.equal(created.statusCode, 200);
+    const [item] = created.json().custom as { id: string; kind: string; models: number; baseUrl: string }[];
+    assert.deepEqual({ kind: item?.kind, models: item?.models, baseUrl: item?.baseUrl }, { kind: "local", models: 1, baseUrl: LOCAL_URL });
+    assert.equal(((await view(member)).custom[0] as { kind: string }).kind, "local");
+    assert.ok(events.some((event) => event.eventType === "model_provider.create" && (event.details as { kind?: string }).kind === "local"));
+
+    const answer = await ask(member, { provider: "local", model: `${item!.id}/llama-70b` });
+    assert.equal(answer.statusCode, 200);
+    assert.deepEqual(used.map((call) => [call.provider, call.baseUrl, call.model]), [["local", LOCAL_URL, "llama-70b"]]);
+    assert.deepEqual(recorded, [{ provider: "local", tokens: 15 }]);
+  });
+
+  it("hôte hors liste blanche : refusé avant tout appel, refus tracé, rien de gardé", async () => {
+    const { add, providers, events } = setup({}, ["localhost"]);
+    const response = await add(admin, { name: "Sonde", kind: "local", baseUrl: "http://169.254.169.254/latest" });
+    assert.equal(response.statusCode, 400);
+    assert.equal(response.json().reason, "host_not_allowed");
+    assert.deepEqual(await providers.list(admin), []);
+    assert.ok(events.some((event) => event.eventType === "model_provider.create" && event.outcome === "denied"));
+  });
+
+  it("aucune liste blanche (production par défaut) : fonction coupée", async () => {
+    const { add, providers } = setup();
+    const response = await add(admin, { name: "Ollama", kind: "local", baseUrl: LOCAL_URL });
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.json().reason, "local_disabled");
+    assert.deepEqual(await providers.list(admin), []);
+  });
+
+  it("un membre ne peut pas ajouter de serveur local ; « local » fermé par l'organisation : refusé", async () => {
+    const { add, setSettings } = setup({}, ["localhost"]);
+    assert.equal((await add(member, { name: "Ollama", kind: "local", baseUrl: LOCAL_URL })).statusCode, 403);
+    setSettings({ allowedProviders: defaultSettings.allowedProviders.filter((provider) => provider !== "local") });
+    const response = await add(admin, { name: "Ollama", kind: "local", baseUrl: LOCAL_URL });
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.json().reason, "provider_not_allowed");
+  });
+
+  it("un service en ligne ne passe pas pour local : HTTP refusé sans « kind: local »", async () => {
+    const { add } = setup({}, ["localhost"]);
+    const response = await add(admin, { name: "Ollama", baseUrl: LOCAL_URL });
+    assert.equal(response.statusCode, 400);
+    assert.equal(response.json().reason, "invalid_endpoint");
   });
 });

@@ -74,7 +74,7 @@ grep -v '^#' "$WORK/secrets/test.key" > "$WORK/secrets/backup_restore_identity"
 printf '%s' "$BACKUP" > "$WORK/secrets/backup_db_password"
 chmod 644 "$WORK/secrets/"*
 docker run --rm --network "$ID" \
-  -e BACKUP_RUN_ONCE=true -e BACKUP_DATABASES=snowfall -e BACKUP_DB_HOST=db -e BACKUP_DB_SSLMODE=disable \
+  -e BACKUP_RUN_ONCE=true -e BACKUP_PHYSICAL=false -e BACKUP_DATABASES=snowfall -e BACKUP_DB_HOST=db -e BACKUP_DB_SSLMODE=disable \
   -e BACKUP_DB_PASSWORD_FILE=/run/secrets/backup_db_password -e BACKUP_RECIPIENTS_FILE=/run/secrets/backup_recipients \
   -v "$WORK_DOCKER/secrets:/run/secrets:ro" -v "$WORK_DOCKER/backups:/backups" "snowfall-backup:$ID"
 

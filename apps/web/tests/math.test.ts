@@ -22,6 +22,17 @@ describe('Markdown : formules', () => {
     for (const text of ['Coût : 5 $ et 10 $.', 'De $5 à $10 par mois', 'Prix $ 20', 'Échappé \\$x$']) assert.deepEqual(maths(text), [], text)
   })
 
+  it('$ … $ : se ferme sur le premier « $ » valable de la même ligne', () => {
+    assert.deepEqual(maths('$a$ puis $b$'), [
+      { type: 'math', tex: 'a', display: false },
+      { type: 'math', tex: 'b', display: false },
+    ])
+    // « $ » échappé ou précédé d'un espace : ne ferme pas, on cherche le suivant.
+    assert.deepEqual(maths('$a\\$b $c$'), [{ type: 'math', tex: 'a\\$b $c', display: false }])
+    // Retour à la ligne avant la fin : du texte.
+    assert.deepEqual(maths('$a\nb$'), [])
+  })
+
   it('formule non fermée : texte ; texte piégé : temps borné', () => {
     assert.deepEqual(maths('\\( jamais fermée'), [])
     const started = performance.now()

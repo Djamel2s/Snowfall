@@ -27,6 +27,8 @@ RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt \
 COPY server.py /opt/sandbox/server.py
 # Module de documents (thèmes, présentations, rapports, classeurs, PDF).
 COPY snowfall_docs /usr/local/lib/python3.13/site-packages/snowfall_docs
+# Mode code : appeler les outils de l'agent depuis le programme (par le serveur, jamais par le réseau).
+COPY snowfall_tools.py /usr/local/lib/python3.13/site-packages/snowfall_tools.py
 # Cache des polices de matplotlib préparé au build, copié dans chaque exécution
 # (le système est en lecture seule ; sans lui, chaque exécution relirait les polices).
 RUN MPLCONFIGDIR=/opt/mpl python3 -c "import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot; from matplotlib import font_manager; font_manager.findfont('Carlito')"   && chmod -R a+rX /opt/mpl   && python3 -c "import snowfall_docs" 

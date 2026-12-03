@@ -38,12 +38,30 @@ networks:
 
 services:
   db:
+    # Image de production : l'officielle + age, pour chiffrer chaque journal archivé.
+    build: { context: infra/postgres }
+    image: snowfall-postgres:prod
     # Aucune exposition réseau hors du réseau Docker, aucun accès à Internet.
     ports: !reset []
     networks: [backend]
     logging: *logging
     command:
       - postgres
+      # TLS obligatoire pour toute connexion réseau (infra/postgres/pg_hba.conf : hostssl seulement).
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+      # Restauration à un instant précis : chaque journal (WAL) archivé, chiffré, dans
+      # la minute au plus ; réplique en lecture par un emplacement dédié (RUNBOOK § 50).
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=archive-wal.sh %p %f
+      - -c
+      - archive_timeout=60
+      - -c
+      - max_wal_senders=5
       - -c
       - ssl=on
       - -c
@@ -60,6 +78,43 @@ services:
       - log_disconnections=on
     volumes:
       - ./infra/tls/postgres:/etc/postgresql/tls:ro
+      - snowfall_wal_archive:/wal-archive
+    secrets: [backup_recipients]
+
+  # Réplique en lecture (hot standby) : copie continue du principal, prête à être
+  # promue s'il tombe (RUNBOOK § 50). Même image, même TLS, aucun port publié.
+  db-replica:
+    image: snowfall-postgres:prod
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [backend]
+    logging: *logging
+    restart: unless-stopped
+    entrypoint: ["replica-entrypoint.sh"]
+    command:
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/etc/postgresql/tls/server.crt
+      - -c
+      - ssl_key_file=/etc/postgresql/tls/server.key
+      - -c
+      - ssl_min_protocol_version=TLSv1.3
+    environment:
+      PRIMARY_HOST: db
+      REPLICA_SSLROOTCERT: /etc/snowfall/ca.crt
+    secrets: [replica_pgpass]
+    volumes:
+      - snowfall_postgres_replica:/var/lib/postgresql/data
+      - ./infra/tls/postgres:/etc/postgresql/tls:ro
+      - ./infra/tls/ca.crt:/etc/snowfall/ca.crt:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   keycloak:
     # Mode production : HTTPS obligatoire, hostname strict, pas de H2.
@@ -83,7 +138,9 @@ services:
       SNOWFALL_KC_SSL_REQUIRED: all
       SNOWFALL_APP_ORIGIN: ${APP_ORIGIN:?Define APP_ORIGIN (https://...)}
       # Keycloak joint l'API directement sur le réseau interne.
-      SNOWFALL_BACKCHANNEL_LOGOUT_URL: http://api:3001/auth/backchannel-logout
+      SNOWFALL_BACKCHANNEL_LOGOUT_URL: https://api:3001/auth/backchannel-logout
+      # Autorité interne : l'API (déconnexion) et la base présentent des certificats qu'elle a signés.
+      KC_TRUSTSTORE_PATHS: /opt/keycloak/conf/tls/ca.crt
       SNOWFALL_SMTP_HOST: ${SMTP_HOST:?Define SMTP_HOST}
       SNOWFALL_SMTP_PORT: ${SMTP_PORT:-587}
       SNOWFALL_SMTP_FROM: ${SMTP_FROM:?Define SMTP_FROM}
@@ -128,6 +185,7 @@ services:
     group_add: ["10010", "10011", "10012"]
     volumes:
       - ./infra/tls/ca.crt:/etc/snowfall/ca.crt:ro
+      - ./infra/tls/api:/etc/snowfall/tls:ro
       - snowfall_sandbox_socket:/run/sandbox
       - snowfall_ocr_socket:/run/ocr
       - snowfall_decision_socket:/run/decision
@@ -141,9 +199,12 @@ services:
       NODE_USE_ENV_PROXY: "1"
       HTTPS_PROXY: http://egress:3128
       HTTP_PROXY: http://egress:3128
-      NO_PROXY: localhost,127.0.0.1,db,keycloak,clamav,vault,egress,searxng
+      NO_PROXY: localhost,127.0.0.1,db,keycloak,clamav,vault,egress,searxng,embeddings,reranker
+      # TLS 1.3 de l'API (nginx, Keycloak et Prometheus vérifient l'autorité interne).
+      TLS_CERT_FILE: /etc/snowfall/tls/server.crt
+      TLS_KEY_FILE: /etc/snowfall/tls/server.key
       EGRESS_PROXY_URL: http://egress:3128
-      # Recherche web (profil « web-search ») : http://searxng:8080 ; vide = indisponible.
+      # Recherche web (profil « web-search ») : https://searxng:8443 (mandataire TLS) ; vide = indisponible.
       WEB_SEARCH_URL: ${WEB_SEARCH_URL:-}
       # Interpréteur de code (profil « code ») : /run/sandbox/sandbox.sock ; vide = indisponible.
       SANDBOX_SOCKET: ${SANDBOX_SOCKET:-}
@@ -156,11 +217,14 @@ services:
       # Antivirus obligatoire : un fichier non analysable est refusé.
       ANTIVIRUS: clamav
       CLAMAV_HOST: clamav
+      # Par son mandataire TLS (certificat vérifié), jamais en clair.
+      CLAMAV_PORT: "8443"
+      CLAMAV_TLS: "true"
       KNOWLEDGE_LINKS: ${KNOWLEDGE_LINKS:-on}
       # IA locale (profil « local-ai ») : embeddings et reclassement sur la
       # plateforme, seuls autorisés pour les bases confidentielles. Activer :
-      # LOCAL_EMBEDDING_BASE_URL=http://embeddings/v1, LOCAL_EMBEDDING_MODEL=BAAI/bge-m3,
-      # RERANK_BASE_URL=http://reranker.
+      # LOCAL_EMBEDDING_BASE_URL=https://embeddings:8443/v1, LOCAL_EMBEDDING_MODEL=BAAI/bge-m3,
+      # RERANK_BASE_URL=https://reranker:8443 (mandataires TLS).
       LOCAL_EMBEDDING_BASE_URL: ${LOCAL_EMBEDDING_BASE_URL:-}
       LOCAL_EMBEDDING_MODEL: ${LOCAL_EMBEDDING_MODEL:-}
       RERANK_BASE_URL: ${RERANK_BASE_URL:-}
@@ -213,7 +277,8 @@ services:
       BAO_CACERT: /openbao/tls/ca.crt
     tmpfs: ["/tmp"]
     volumes:
-      - snowfall_openbao_data:/openbao/data
+      # Même volume qu'avant, monté là où l'image prépare les droits (infra/openbao/config.hcl).
+      - snowfall_openbao_data:/openbao/file
       - ./infra/openbao/config.hcl:/openbao/config/config.hcl:ro
       - ./infra/openbao:/openbao/bootstrap:ro
       - ./infra/tls/openbao:/openbao/tls:ro
@@ -235,7 +300,7 @@ services:
     tmpfs: ["/tmp:uid=100,gid=101", "/var/log/clamav:uid=100,gid=101"]
     volumes:
       - snowfall_clamav_db:/var/lib/clamav
-      - ./infra/clamav/clamd.conf:/etc/clamav/clamd.conf:ro
+      - ./infra/clamav/clamd.prod.conf:/etc/clamav/clamd.conf:ro
       - ./infra/clamav/freshclam.prod.conf:/etc/clamav/freshclam.conf:ro
     deploy:
       resources:
@@ -246,6 +311,20 @@ services:
       timeout: 10s
       start_period: 10m
       retries: 3
+
+  # Mandataire TLS de « clamav » : même interface réseau, seul joignable (TLS 1.3, port 8443) ;
+  # le service n'écoute plus que sur 127.0.0.1. Exercice : scripts/tls-drill.sh.
+  clamav-tls:
+    <<: *hardened
+    image: nginx:1.30.5-alpine@sha256:0985e772fb9f729e6fa0980da05fca5d9c468e870eed43071545afa9d2e27d94
+    network_mode: "service:clamav"
+    depends_on: [clamav]
+    user: "101:101"
+    entrypoint: ["nginx", "-c", "/etc/tls-proxy/clamav.conf", "-g", "daemon off;"]
+    tmpfs: ["/tmp:uid=101,gid=101"]
+    volumes:
+      - ./infra/tls-proxy:/etc/tls-proxy:ro
+      - ./infra/tls/tls-proxy:/etc/tls:ro
 
   # Proxy de sortie : seule voie vers Internet du réseau interne. Liste des
   # domaines autorisés dans infra/egress/*.txt ; journal sur la sortie standard.
@@ -356,7 +435,7 @@ services:
   # ---- Recherche web des agents (profil « web-search ») ----------------------
   # Métamoteur privé : l'API l'interroge en JSON sur le réseau interne ; lui
   # seul sort, par le proxy, et seulement vers les moteurs listés
-  # (infra/egress/search-domains.txt). Activer côté API : WEB_SEARCH_URL=http://searxng:8080.
+  # (infra/egress/search-domains.txt). Activer côté API : WEB_SEARCH_URL=https://searxng:8443.
   searxng:
     <<: *hardened
     image: searxng/searxng:2026.10.2-19ffbcd30@sha256:c642712fcedcdaa78fac44f71eada86aff510745826ba1bd1a368211fea2ce7f
@@ -365,9 +444,26 @@ services:
       backend: { ipv4_address: 172.31.0.20 }
     environment:
       SEARXNG_SECRET: ${SEARXNG_SECRET:-}
+      # Écoute locale seulement : le mandataire TLS (searxng-tls) est le seul point d'entrée.
+      GRANIAN_HOST: 127.0.0.1
     tmpfs: ["/tmp", "/var/cache/searxng"]
     volumes:
       - ./infra/searxng/settings.yml:/etc/searxng/settings.yml:ro
+
+  # Mandataire TLS de « searxng » : même interface réseau, seul joignable (TLS 1.3, port 8443) ;
+  # le service n'écoute plus que sur 127.0.0.1. Exercice : scripts/tls-drill.sh.
+  searxng-tls:
+    <<: *hardened
+    image: nginx:1.30.5-alpine@sha256:0985e772fb9f729e6fa0980da05fca5d9c468e870eed43071545afa9d2e27d94
+    profiles: ["web-search"]
+    network_mode: "service:searxng"
+    depends_on: [searxng]
+    user: "101:101"
+    entrypoint: ["nginx", "-c", "/etc/tls-proxy/searxng.conf", "-g", "daemon off;"]
+    tmpfs: ["/tmp:uid=101,gid=101"]
+    volumes:
+      - ./infra/tls-proxy:/etc/tls-proxy:ro
+      - ./infra/tls/tls-proxy:/etc/tls:ro
 
   # ---- IA locale (profil « local-ai ») ---------------------------------------
   # Text Embeddings Inference (Hugging Face), CPU. Premier démarrage : les
@@ -381,7 +477,7 @@ services:
     networks: [backend]
     # Lots de 2 048 tokens : au-delà, le préchauffage ONNX sur CPU dépasse 6 Go
     # (mesuré). Usage observé : ~4,5 Go.
-    command: ["--model-id", "BAAI/bge-m3", "--max-client-batch-size", "32", "--max-batch-tokens", "2048", "--auto-truncate"]
+    command: ["--model-id", "BAAI/bge-m3", "--max-client-batch-size", "32", "--max-batch-tokens", "2048", "--auto-truncate", "--hostname", "127.0.0.1"]
     environment:
       HTTPS_PROXY: http://egress:3128
       HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
@@ -397,7 +493,7 @@ services:
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.4@sha256:2538ea1c9640d3763b15af668039d24172d063b42337b0c27796fc2be180c78d
     profiles: ["local-ai"]
     networks: [backend]
-    command: ["--model-id", "BAAI/bge-reranker-v2-m3", "--max-client-batch-size", "64", "--auto-truncate"]
+    command: ["--model-id", "BAAI/bge-reranker-v2-m3", "--max-client-batch-size", "64", "--auto-truncate", "--hostname", "127.0.0.1"]
     environment:
       HTTPS_PROXY: http://egress:3128
       HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
@@ -407,6 +503,36 @@ services:
     deploy:
       resources:
         limits: { memory: 6g }
+
+  # Mandataire TLS de « embeddings » : même interface réseau, seul joignable (TLS 1.3, port 8443) ;
+  # le service n'écoute plus que sur 127.0.0.1. Exercice : scripts/tls-drill.sh.
+  embeddings-tls:
+    <<: *hardened
+    image: nginx:1.30.5-alpine@sha256:0985e772fb9f729e6fa0980da05fca5d9c468e870eed43071545afa9d2e27d94
+    profiles: ["local-ai"]
+    network_mode: "service:embeddings"
+    depends_on: [embeddings]
+    user: "101:101"
+    entrypoint: ["nginx", "-c", "/etc/tls-proxy/embeddings.conf", "-g", "daemon off;"]
+    tmpfs: ["/tmp:uid=101,gid=101"]
+    volumes:
+      - ./infra/tls-proxy:/etc/tls-proxy:ro
+      - ./infra/tls/tls-proxy:/etc/tls:ro
+
+  # Mandataire TLS de « reranker » : même interface réseau, seul joignable (TLS 1.3, port 8443) ;
+  # le service n'écoute plus que sur 127.0.0.1. Exercice : scripts/tls-drill.sh.
+  reranker-tls:
+    <<: *hardened
+    image: nginx:1.30.5-alpine@sha256:0985e772fb9f729e6fa0980da05fca5d9c468e870eed43071545afa9d2e27d94
+    profiles: ["local-ai"]
+    network_mode: "service:reranker"
+    depends_on: [reranker]
+    user: "101:101"
+    entrypoint: ["nginx", "-c", "/etc/tls-proxy/reranker.conf", "-g", "daemon off;"]
+    tmpfs: ["/tmp:uid=101,gid=101"]
+    volumes:
+      - ./infra/tls-proxy:/etc/tls-proxy:ro
+      - ./infra/tls/tls-proxy:/etc/tls:ro
 
   # ---- Sauvegardes --------------------------------------------------------
   # Chaque jour à BACKUP_HOUR (UTC), chiffrées pour les clés publiques age de
@@ -429,10 +555,17 @@ services:
       BACKUP_REMOTE: ${BACKUP_REMOTE:-}
       RCLONE_CONFIG: /run/secrets/rclone_config
       HTTPS_PROXY: http://egress:3128
+      # Journaux archivés par la base (déjà chiffrés) : copiés hors site toutes les 5 minutes.
+      WAL_ARCHIVE_DIR: /wal-archive
+      # Instantané quotidien du KMS (OpenBao interne) : sans lui, perdre le KMS rend
+      # toutes les sauvegardes illisibles. Vide = KMS externe, sauvegardé à part.
+      KMS_ADDR: ${KMS_SNAPSHOT_ADDR:-}
+      KMS_CACERT: /etc/snowfall/ca.crt
     tmpfs: ["/tmp:uid=70,gid=70"]
-    secrets: [backup_db_password, backup_recipients, rclone_config]
+    secrets: [backup_db_password, backup_recipients, rclone_config, kms_backup_role_id, kms_backup_secret_id]
     volumes:
       - ./backups:/backups
+      - snowfall_wal_archive:/wal-archive
       - ./infra/tls/ca.crt:/etc/snowfall/ca.crt:ro
 
   # Test de restauration mensuel (preuve d'audit) :
@@ -464,6 +597,7 @@ services:
     volumes:
       - snowfall_prometheus_data:/prometheus
       - ./infra/monitoring/prometheus:/etc/prometheus:ro
+      - ./infra/tls/ca.crt:/etc/prometheus-ca/ca.crt:ro
 
   alertmanager:
     <<: *hardened
@@ -552,8 +686,12 @@ services:
     tmpfs: ["/var/cache/nginx:uid=101,gid=101", "/tmp"]
     volumes:
       - ./infra/tls/web:/etc/nginx/tls:ro
+      # Autorité interne : nginx vérifie le certificat de l'API (TLS 1.3).
+      - ./infra/tls/ca.crt:/etc/nginx/internal-ca.crt:ro
 
 volumes:
+  snowfall_wal_archive:
+  snowfall_postgres_replica:
   snowfall_ocr_socket:
   snowfall_decision_socket:
   snowfall_sandbox_socket:
@@ -575,6 +713,15 @@ secrets:
     file: ./infra/secrets/backup_db_password
   backup_recipients:
     file: ./infra/secrets/backup_recipients
+  # Sauvegarde du KMS : AppRole « snowfall-backup » (infra/openbao/bootstrap.sh) ;
+  # fichiers vides si le KMS est externe (KMS_SNAPSHOT_ADDR vide).
+  kms_backup_role_id:
+    file: ./infra/secrets/kms_backup_role_id
+  kms_backup_secret_id:
+    file: ./infra/secrets/kms_backup_secret_id
+  # Réplique : ligne .pgpass « db:5432:replication:snowfall_replica:<REPLICA_DB_PASSWORD> ».
+  replica_pgpass:
+    file: ./infra/secrets/replica_pgpass
   backup_restore_identity:
     file: ./infra/secrets/backup_restore_identity
   rclone_config:

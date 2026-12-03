@@ -62,11 +62,14 @@ describe("Espace de travail : RLS, fonctions SQL et chiffrement", { skip: !appUr
     it("lit les valeurs par défaut, enregistre et isole les réglages", async () => {
       const settings = new PostgresSettingsStore(pool);
       assert.equal((await settings.get(tenant(adminA))).monthlyTokenLimit, null);
+      // Chaque membre : 30 millions de tokens par mois par défaut.
+      assert.equal((await settings.get(tenant(adminA))).memberMonthlyTokenLimit, 30_000_000);
 
       await settings.update(tenant(adminA), {
         allowedProviders: ["mistral", "anthropic"],
         personalKeyProviders: ["anthropic"],
         monthlyTokenLimit: 10_000,
+        memberMonthlyTokenLimit: 5_000,
         providerTokenLimits: { anthropic: 2_000 },
         embeddingProvider: "mistral",
         linksEnabled: false,
@@ -84,6 +87,11 @@ describe("Espace de travail : RLS, fonctions SQL et chiffrement", { skip: !appUr
         responseMaxSeconds: 120,
       });
       const saved = await settings.get(tenant(memberA));
+      assert.equal(saved.memberMonthlyTokenLimit, 5_000);
+      // Illimité : enregistré tel quel (jamais ramené au défaut) ; 0 refusé par la base.
+      assert.equal((await settings.update(tenant(adminA), { ...saved, memberMonthlyTokenLimit: null })).memberMonthlyTokenLimit, null);
+      await assert.rejects(settings.update(tenant(adminA), { ...saved, memberMonthlyTokenLimit: 0 }), /member_token_limit_check/);
+      await settings.update(tenant(adminA), saved);
       assert.deepEqual(saved.memberToolLimits, { image: 3 });
       assert.deepEqual([saved.responseMaxTokens, saved.responseMaxSeconds], [50_000, 120]);
       assert.deepEqual(saved.tools, ["search_knowledge"]);
@@ -159,6 +167,10 @@ describe("Espace de travail : RLS, fonctions SQL et chiffrement", { skip: !appUr
       usage = await settings.usage(tenant(memberA));
       // Membre : 2 × 2 € + 1 × 8 € = 12 €, + 1 exécution de code à 0,25 € (et 1 recherche web, gratuite).
       assert.equal(usage.spend!.mine.euros, 12.25);
+      // Vue de l'administrateur, membre par membre : les mêmes euros que son budget.
+      const byMember = await settings.usageByMember(tenant(adminA));
+      assert.equal(byMember.find((row) => row.userId === memberA)?.euros, 12.25);
+      assert.equal(byMember.find((row) => row.userId === memberB), undefined);
       // Organisation : 12 € + 0,5 € (Google, tarif du fournisseur) + 2 exécutions de code (0,5 €).
       assert.equal(usage.spend!.organization.euros, 13);
       assert.deepEqual(usage.spend!.organization.unpriced.filter((key) => key.includes("-test")), []);
@@ -179,6 +191,64 @@ describe("Espace de travail : RLS, fonctions SQL et chiffrement", { skip: !appUr
         /organization_settings_response_limits_check/,
       );
       await settings.update(tenant(adminA), { ...current });
+    });
+  });
+
+  describe("budget propre à un membre (RLS)", () => {
+    it("fixé par un administrateur, lu par la personne seule ; ni un membre ni une autre organisation n'y touchent", async () => {
+      const settings = new PostgresSettingsStore(pool);
+      assert.equal(await settings.setMemberBudget(tenant(adminA), memberA, 42.5), true);
+      // La personne voit SON budget ; un autre membre ne voit rien de plus que le défaut.
+      assert.equal((await settings.usage(tenant(memberA))).memberBudget, 42.5);
+      assert.equal((await settings.usage(tenant(ownerA))).memberBudget, undefined);
+      assert.deepEqual([...(await settings.memberBudgets(tenant(adminA))).entries()], [[memberA, 42.5]]);
+
+      // Un membre ne lit que sa ligne, n'écrit rien (la base refuse, quoi que fasse le code).
+      const rows = await withTenant(pool, tenant(memberA), (client) => client.query("SELECT user_id FROM member_budgets"));
+      assert.deepEqual(rows.rows.map((row) => row.user_id), [memberA]);
+      await assert.rejects(settings.setMemberBudget(tenant(memberA), memberA, 10_000), /row-level security/);
+      const updated = await withTenant(pool, tenant(memberA), (client) => client.query("UPDATE member_budgets SET budget_cents = 1 WHERE user_id = $1", [memberA]));
+      assert.equal(updated.rowCount, 0);
+      const removed = await withTenant(pool, tenant(memberA), (client) => client.query("DELETE FROM member_budgets WHERE user_id = $1", [memberA]));
+      assert.equal(removed.rowCount, 0);
+
+      // Autre organisation : invisible, et un non-membre ne reçoit pas de budget.
+      assert.equal((await settings.memberBudgets(tenant(memberB, orgB))).size, 0);
+      assert.equal(await settings.setMemberBudget(tenant(adminA), memberB, 5), false);
+      // Montant hors bornes : la base refuse aussi.
+      await assert.rejects(settings.setMemberBudget(tenant(adminA), memberA, 2_000_000), /member_budgets_amount_check/);
+
+      // Illimité, puis retour au défaut.
+      await settings.setMemberBudget(tenant(adminA), memberA, null);
+      assert.equal((await settings.usage(tenant(memberA))).memberBudget, null);
+      await settings.setMemberBudget(tenant(adminA), memberA, undefined);
+      assert.equal((await settings.usage(tenant(memberA))).memberBudget, undefined);
+    });
+  });
+
+  describe("consommation au jour près (RLS)", () => {
+    it("comptée par jour, modèle et agent ; lue par la personne seule, pas même par un administrateur", async () => {
+      const settings = new PostgresSettingsStore(pool);
+      const agent = randomUUID();
+      await settings.record(tenant(memberA), "mistral", { inputTokens: 100, outputTokens: 20 }, "mistral-small-latest", agent);
+      await settings.record(tenant(memberA), "mistral", { inputTokens: 50, outputTokens: 5 }, "mistral-small-latest", agent);
+      // Identifiant d'agent invalide : rangé avec les questions posées directement au modèle.
+      await settings.record(tenant(memberA), "mistral", { inputTokens: 7, outputTokens: 1 }, "mistral-small-latest", "pas-un-agent");
+      const today = new Date().toISOString().slice(0, 10);
+      // (Les tests précédents de ce fichier ont aussi consommé : seules mes lignes comptent ici.)
+      const mine = (await settings.myDailyUsage(tenant(memberA), today)).filter((row) => row.model === "mistral-small-latest");
+      assert.deepEqual(
+        mine.map((row) => [row.day, row.model, row.agentId, row.inputTokens, row.outputTokens]).sort(),
+        [
+          [today, "mistral-small-latest", "", 7, 1],
+          [today, "mistral-small-latest", agent, 150, 25],
+        ].sort(),
+      );
+      assert.ok((await settings.myDailyUsage(tenant(adminA), today)).every((row) => row.model !== "mistral-small-latest"));
+      const seen = await withTenant(pool, tenant(adminA), (client) => client.query("SELECT 1 FROM usage_daily WHERE user_id = $1", [memberA]));
+      assert.equal(seen.rowCount, 0);
+      // Le mois, lui, reste compté pour l'organisation (plafonds, budgets).
+      assert.ok((await settings.usage(tenant(adminA))).total.inputTokens >= 157);
     });
   });
 
@@ -275,6 +345,26 @@ describe("Espace de travail : RLS, fonctions SQL et chiffrement", { skip: !appUr
       assert.ok(!raw.rows[0].name.includes("confidentiel"));
 
       await assert.rejects(conversations.create(tenant(adminA), undefined, undefined, project.id), /PROJECT_NOT_FOUND/);
+
+      // Photo du projet : chiffrée au repos, modifiable par son seul propriétaire.
+      const photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==";
+      assert.equal(project.icon, null);
+      assert.equal((await projects.setIcon(tenant(memberA), project.id, photo))?.icon, photo);
+      assert.equal((await projects.list(tenant(memberA)))[0]?.icon, photo);
+      const rawIcon = await withTenant(owner, tenant(memberA), (client) => client.query("SELECT icon, name FROM projects WHERE id = $1", [project.id]));
+      assert.ok(!rawIcon.rows[0].icon.includes("iVBOR"), "icône en clair");
+      assert.equal(await projects.setIcon(tenant(adminA), project.id, null), null, "un autre membre ne change pas l'icône");
+      assert.equal((await projects.list(tenant(memberA)))[0]?.icon, photo);
+      // Chiffré nom ↔ icône échangés en base : l'AAD refuse le déchiffrement.
+      await withTenant(owner, tenant(memberA), (client) =>
+        client.query("UPDATE projects SET name = icon, icon = name WHERE id = $1", [project.id]),
+      );
+      await assert.rejects(projects.list(tenant(memberA)));
+      await withTenant(owner, tenant(memberA), (client) =>
+        client.query("UPDATE projects SET name = icon, icon = name WHERE id = $1", [project.id]),
+      );
+      assert.equal((await projects.setIcon(tenant(memberA), project.id, null))?.icon, null);
+
       await projects.delete(tenant(memberA), project.id);
       assert.equal((await conversations.get(tenant(memberA), conversation.id))?.projectId, null);
     });

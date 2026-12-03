@@ -1,6 +1,8 @@
-import { memo, useMemo, useState, type ReactNode } from 'react'
-import { Check, ChevronDown, Code2, Copy, Eye, FileCode2, LayoutTemplate, Network, Shapes, TriangleAlert } from 'lucide-react'
-import { artifactKind, artifactTitle, useOpenArtifact, type ArtifactKind } from '../lib/artifacts'
+import { memo, useContext, useMemo, useState, type ReactNode } from 'react'
+import { Check, Code2, Maximize2, Copy, Eye, FileCode2, LayoutTemplate, Network, Shapes, TriangleAlert } from 'lucide-react'
+import { PrototypeEdits, artifactKind, artifactTitle, prototypeDevice, screenCount, useOpenArtifact, type ArtifactKind } from '../lib/artifacts'
+import { EDIT_LANG } from '../lib/prototype-edit'
+import PrototypeThumb from './PrototypeThumb'
 import { parseMarkdown, tokenizeCode, type Block, type Inline } from '../lib/markdown'
 import { highlight } from '../lib/highlight'
 import MathFormula from './MathFormula'
@@ -80,23 +82,47 @@ function SafeLink({ href, children }: { href: string; children: ReactNode }) {
 }
 
 /**
- * Artifact (page HTML, SVG, diagramme) : une carte à ouvrir dans le panneau,
- * le code replié (déplié d'office si la question demandait le code).
+ * Artifact (page HTML, SVG, diagramme, maquette) : une carte à ouvrir dans le
+ * panneau, le code replié (déplié d'office si la question demandait le code).
+ * Pendant l'écriture (pending), la carte montre la progression sans s'ouvrir :
+ * un aperçu à moitié écrit serait faux, et resterait figé dans le panneau.
  */
-function ArtifactCard({ lang, text, kind, showCode }: { lang: string; text: string; kind: ArtifactKind; showCode: boolean }) {
+function ArtifactCard({ lang, text, kind, showCode, pending }: { lang: string; text: string; kind: ArtifactKind; showCode: boolean; pending: boolean }) {
   const { t } = useI18n()
   const openArtifact = useOpenArtifact()!
   const [expanded, setExpanded] = useState(showCode)
   const title = artifactTitle(kind, text)
   const Icon = kind === 'mermaid' ? Network : kind === 'svg' ? Shapes : kind === 'prototype' ? LayoutTemplate : FileCode2
+  const screens = kind === 'prototype' ? screenCount(text) : 0
+  const screenLabel = screens ? t(screens === 1 ? 'artifact.screens.one' : 'artifact.screens.many', { count: screens }) : ''
+  if (kind === 'prototype') return <PrototypeCard lang={lang} text={text} title={title} screenLabel={screenLabel} showCode={showCode} pending={pending} />
+  const icon = (
+    <span className="md-artifact-icon" aria-hidden="true">
+      <Icon size={16} />
+    </span>
+  )
+  if (pending) {
+    return (
+      <div className="md-artifact pending" role="status" aria-live="polite">
+        <span className="md-artifact-open">
+          {icon}
+          <span className="md-artifact-text">
+            <strong>{title}</strong>
+            <small>{[t('artifact.creating'), screenLabel].filter(Boolean).join(' · ')}</small>
+          </span>
+          <span className="md-artifact-spinner" aria-hidden="true" />
+        </span>
+      </div>
+    )
+  }
   return (
     <>
       <div className="md-artifact">
         <button type="button" className="md-artifact-open" title={t('artifact.open')} onClick={() => openArtifact({ kind, source: text, title })}>
-          <Icon size={16} />
-          <span>
+          {icon}
+          <span className="md-artifact-text">
             <strong>{title}</strong>
-            <small>{t('artifact.open')}</small>
+            <small>{[t(`artifact.kind.${kind}`), screenLabel].filter(Boolean).join(' · ')}</small>
           </span>
         </button>
         <button
@@ -107,8 +133,7 @@ function ArtifactCard({ lang, text, kind, showCode }: { lang: string; text: stri
           title={t('artifact.code')}
           onClick={() => setExpanded(!expanded)}
         >
-          <Code2 size={13} />
-          <ChevronDown size={12} className={expanded ? 'open' : ''} />
+          <Code2 size={14} />
         </button>
       </div>
       {expanded && <CodeBlock lang={lang} text={text} plain />}
@@ -116,7 +141,74 @@ function ArtifactCard({ lang, text, kind, showCode }: { lang: string; text: stri
   )
 }
 
-function CodeBlock({ lang, text, plain = false, showCode = false }: { lang: string; text: string; plain?: boolean; showCode?: boolean }) {
+/**
+ * Maquette : une carte qui RESSEMBLE à une maquette, avec l'appareil en miniature
+ * (vrai rendu, réduit). Pendant l'écriture : silhouette de l'appareil, progression.
+ */
+function PrototypeCard({ lang, text, title, screenLabel, showCode, pending }: { lang: string; text: string; title: string; screenLabel: string; showCode: boolean; pending: boolean }) {
+  const { t } = useI18n()
+  const openArtifact = useOpenArtifact()!
+  const [expanded, setExpanded] = useState(showCode)
+  const device = prototypeDevice(text)
+  const deviceLabel = t(device === 'mobile' ? 'artifact.device.mobile' : 'artifact.device.desktop')
+  const thumb = (
+    <span className={`md-proto-thumb ${device}`} aria-hidden="true">
+      {pending ? <span className="md-proto-ghost" /> : <PrototypeThumb source={text} device={device} scale={device === 'mobile' ? 0.24 : 0.17} />}
+    </span>
+  )
+  // Mise en scène : titre en haut à gauche, appareil au centre (en 3D), action en bas à droite.
+  const info = (
+    <>
+      <span className="md-proto-info">
+        <strong>{title}</strong>
+        <small>{pending ? [t('artifact.creating'), screenLabel].filter(Boolean).join(' · ') : [screenLabel, deviceLabel].filter(Boolean).join(' · ')}</small>
+      </span>
+      {pending ? (
+        <span className="md-proto-cta waiting">
+          <span className="md-artifact-spinner" aria-hidden="true" />
+        </span>
+      ) : (
+        <span className="md-proto-cta">
+          <Maximize2 size={13} />
+          {t('artifact.openPrototype')}
+        </span>
+      )}
+    </>
+  )
+  if (pending) {
+    return (
+      <div className={`md-proto pending ${device}`} role="status" aria-live="polite">
+        <span className="md-proto-open">
+          {thumb}
+          {info}
+        </span>
+      </div>
+    )
+  }
+  return (
+    <>
+      <div className={`md-proto ${device}`}>
+        <button type="button" className="md-proto-open" title={t('artifact.openPrototype')} onClick={() => openArtifact({ kind: 'prototype', source: text, title })}>
+          {thumb}
+          {info}
+        </button>
+        <button
+          type="button"
+          className="md-artifact-code md-proto-code"
+          aria-expanded={expanded}
+          aria-label={t('artifact.code')}
+          title={t('artifact.code')}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <Code2 size={14} />
+        </button>
+      </div>
+      {expanded && <CodeBlock lang={lang} text={text} plain />}
+    </>
+  )
+}
+
+function CodeBlock({ lang, text, plain = false, showCode = false, pending = false }: { lang: string; text: string; plain?: boolean; showCode?: boolean; pending?: boolean }) {
   const { t } = useI18n()
   const [copied, setCopied] = useState(false)
   // Grammaire Prism si le langage est connu, sinon coloration générique.
@@ -124,8 +216,15 @@ function CodeBlock({ lang, text, plain = false, showCode = false }: { lang: stri
   const tokens = useMemo(() => (highlighted ? null : tokenizeCode(text, lang)), [highlighted, text, lang])
   // Page HTML, SVG ou diagramme : affichable dans le cadre isolé des artifacts.
   const openArtifact = useOpenArtifact()
+  const edits = useContext(PrototypeEdits)
   const kind = artifactKind(lang, text)
-  if (kind && openArtifact && !plain) return <ArtifactCard lang={lang} text={text} kind={kind} showCode={showCode} />
+  if (kind && openArtifact && !plain) return <ArtifactCard lang={lang} text={text} kind={kind} showCode={showCode} pending={pending} />
+  // Élément de maquette réécrit : la carte montre la maquette complète obtenue (sinon le code).
+  if (lang === EDIT_LANG && openArtifact && !plain) {
+    const edited = edits.get(text)
+    if (pending) return <ArtifactCard lang="prototype" text={text} kind="prototype" showCode={false} pending />
+    if (edited) return <ArtifactCard lang="prototype" text={edited} kind="prototype" showCode={showCode} pending={false} />
+  }
 
   return (
     <div className="md-code">
@@ -172,7 +271,8 @@ function CodeBlock({ lang, text, plain = false, showCode = false }: { lang: stri
   )
 }
 
-function renderBlocks(blocks: Block[], showCode = false): ReactNode[] {
+/** streaming : réponse en cours ; un bloc sans fin est alors en train de s'écrire. */
+function renderBlocks(blocks: Block[], showCode = false, streaming = false): ReactNode[] {
   return blocks.map((block, index) => {
     switch (block.type) {
       case 'heading': {
@@ -182,7 +282,7 @@ function renderBlocks(blocks: Block[], showCode = false): ReactNode[] {
       case 'paragraph':
         return <p key={index}>{renderInline(block.children)}</p>
       case 'code':
-        return <CodeBlock key={index} lang={block.lang} text={block.text} showCode={showCode} />
+        return <CodeBlock key={index} lang={block.lang} text={block.text} showCode={showCode} pending={streaming && Boolean(block.open)} />
       case 'hr':
         return <hr key={index} />
       case 'math':
@@ -192,9 +292,9 @@ function renderBlocks(blocks: Block[], showCode = false): ReactNode[] {
           </div>
         )
       case 'quote':
-        return <blockquote key={index}>{renderBlocks(block.children, showCode)}</blockquote>
+        return <blockquote key={index}>{renderBlocks(block.children, showCode, streaming)}</blockquote>
       case 'list': {
-        const items = block.items.map((item, itemIndex) => <li key={itemIndex}>{renderBlocks(item, showCode)}</li>)
+        const items = block.items.map((item, itemIndex) => <li key={itemIndex}>{renderBlocks(item, showCode, streaming)}</li>)
         return block.ordered ? (
           <ol key={index} start={block.start}>{items}</ol>
         ) : (
@@ -228,10 +328,13 @@ function renderBlocks(blocks: Block[], showCode = false): ReactNode[] {
   })
 }
 
-/** showCode : la question demandait le code, les artifacts s'affichent dépliés. */
-function Markdown({ source, showCode = false }: { source: string; showCode?: boolean }) {
+/**
+ * showCode : la question demandait le code, les artifacts s'affichent dépliés.
+ * streaming : la réponse s'écrit encore (un artifact inachevé ne s'ouvre pas).
+ */
+function Markdown({ source, showCode = false, streaming = false }: { source: string; showCode?: boolean; streaming?: boolean }) {
   const blocks = useMemo(() => parseMarkdown(source), [source])
-  return <div className="markdown">{renderBlocks(blocks, showCode)}</div>
+  return <div className="markdown">{renderBlocks(blocks, showCode, streaming)}</div>
 }
 
 export default memo(Markdown)

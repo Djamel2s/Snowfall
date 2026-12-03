@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react'
 
-const KEY = 'snowfall:pinned-conversations'
-
-/** Conversations épinglées : préférence de ce navigateur seulement. */
-export function usePinnedConversations() {
+/** Éléments épinglés (conversations, projets) : préférence de ce navigateur seulement. */
+export function usePinned(key: string) {
   const [pinnedIds, setPinnedIds] = useState<string[]>(() => {
     try {
-      const saved = localStorage.getItem(KEY)
-      return saved ? (JSON.parse(saved) as string[]) : []
+      const saved = localStorage.getItem(key)
+      const parsed: unknown = saved ? JSON.parse(saved) : []
+      return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
     } catch {
       return []
     }
@@ -15,14 +14,17 @@ export function usePinnedConversations() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(KEY, JSON.stringify(pinnedIds))
+      localStorage.setItem(key, JSON.stringify(pinnedIds))
     } catch {
       // Épingles non conservées : sans gravité.
     }
-  }, [pinnedIds])
+  }, [key, pinnedIds])
 
   const togglePinned = (id: string) =>
     setPinnedIds((current) => (current.includes(id) ? current.filter((item) => item !== id) : [id, ...current]))
 
   return { pinnedIds, togglePinned }
 }
+
+/** Conversations épinglées. */
+export const usePinnedConversations = () => usePinned('snowfall:pinned-conversations')

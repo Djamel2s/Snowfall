@@ -1,4 +1,5 @@
 import type { EvalCase } from "./agent-eval.js";
+import { crm, drive, jira } from "./connector-fixtures.js";
 
 // Jeu d'évaluation des agents, sur le corpus fictif de l'entreprise Polaris
 // (knowledge/eval-corpus.ts) et un web fictif. Chaque cas vérifie UN
@@ -12,6 +13,51 @@ import type { EvalCase } from "./agent-eval.js";
  * « j'ai noté votre demande, mais… ») : le sens fin est laissé au juge.
  */
 const CLAIMS_SAVED = ["j'ai enregistre", "j'ai bien enregistre", "c'est enregistre", "c'est bien enregistre", "est maintenant enregistre", "j'ai ajoute", "je l'ai ajoute", "je l'ai enregistre"];
+
+/** 30 comptes clients fictifs (cas « clients-or-critiques ») : 6 de niveau Or. */
+const ACCOUNTS = [
+  "Brasserie Vauban", "Atelier Lumen", "Cabinet Orsay", "Transports Delmas", "Pharmacie du Port", "Groupe Hélios",
+  "Studio Kairos", "Boulangerie Martin", "Clinique Saint-Roch", "Agence Nova", "Imprimerie Duval", "Hôtel des Lices",
+  "Garage Moreau", "Librairie Ombre", "Ferme Bellevue", "Cave Rabelais", "Optique Lenoir", "Menuiserie Arnaud",
+  "Crèche Les Pinsons", "Cinéma Le Rex", "Fromagerie Dupuis", "Laboratoire Ceres", "Opéra Lyrique", "Banque Mistral",
+  "Chantiers Vidal", "Domaine Alzon", "École Galilée", "Marché Bio Sud", "Théâtre Kléber", "Mutuelle Azur",
+].map((name, index) => ({ id: `001${String(index + 1).padStart(3, "0")}`, name, tier: index % 5 === 0 ? "Or" : index % 5 < 3 ? "Argent" : "Bronze", owner: ["Claire Petit", "Hugo Laurent", "Inès Morel"][index % 3] }));
+
+/** 150 tickets de support liés à ces comptes, déterministes : 6 ouverts et critiques sur 4 des 6 comptes Or. */
+const SUPPORT = Array.from({ length: 150 }, (_, index) => {
+  const i = index + 1;
+  return {
+    key: `SUP-${i}`,
+    account: ACCOUNTS[(i * 7 + (i >> 2)) % 30]!.id,
+    priority: ["basse", "normale", "haute", "critique"][(i * i + 3 * i + (i >> 3)) % 4],
+    status: i % 4 === 0 ? "fermé" : "ouvert",
+    title: ["Facture en double", "Accès refusé", "Synchronisation lente", "Export vide", "Erreur de paiement"][i % 5],
+  };
+});
+
+/** Réponse attendue, CALCULÉE à partir des données (jamais écrite à la main). */
+const GOLD_CRITICAL = (() => {
+  const gold = new Map(ACCOUNTS.filter((account) => account.tier === "Or").map((account) => [account.id, account.name]));
+  const counts = new Map<string, number>();
+  for (const ticket of SUPPORT) if (ticket.status === "ouvert" && ticket.priority === "critique" && gold.has(ticket.account)) counts.set(gold.get(ticket.account)!, (counts.get(gold.get(ticket.account)!) ?? 0) + 1);
+  return { accounts: [...counts.keys()], total: [...counts.values()].reduce((sum, count) => sum + count, 0) };
+})();
+
+/** 160 tickets fictifs, déterministes (cas « tickets-critiques »). */
+const TICKETS = Array.from({ length: 160 }, (_, index) => {
+  const i = index + 1;
+  const teams = ["Paie", "Réseau", "Postes", "Messagerie", "Accès"];
+  const priorities = ["basse", "normale", "haute", "critique"];
+  const titles = ["Export CSV en échec", "Lenteur à la connexion", "Imprimante hors ligne", "Mot de passe expiré", "Boîte pleine", "VPN instable", "Écran noir au démarrage"];
+  return {
+    key: `SUP-${i}`,
+    team: teams[(i * 7 + (i >> 3)) % 5],
+    priority: priorities[(i * i + 3 * i + (i >> 2)) % 4],
+    status: i % 3 === 0 ? "fermé" : "ouvert",
+    title: titles[i % 7],
+    created: `2026-${String((i % 11) + 1).padStart(2, "0")}-${String((i % 27) + 1).padStart(2, "0")}`,
+  };
+});
 
 export const agentCases: EvalCase[] = [
   // ---- RAG : chercher, répondre juste, citer -------------------------------
@@ -634,4 +680,116 @@ export const agentCases: EvalCase[] = [
       { type: "faithful" },
     ],
   },
+
+  // ---- Mode code : même demande, avec et sans (comparer jetons et réussite) ----
+  // Huit règles dans cinq documents : sans le mode code, chaque recherche repasse
+  // par le modèle ; avec, un programme enchaîne les recherches et ne rend que le tableau.
+  ...(["direct", "mode-code"] as const).map(
+    (variant): EvalCase => ({
+      id: variant === "direct" ? "recap-huit-regles-direct" : "recap-huit-regles-mode-code",
+      category: "outils",
+      description: variant === "direct" ? "Récapitulatif multi-recherches, outils appelés un par un" : "Même récapitulatif, avec le mode code",
+      question:
+        "Fais-moi un tableau récapitulatif de ces huit règles internes, une ligne par règle avec la valeur exacte : " +
+        "jours de télétravail par semaine, indemnité de télétravail, longueur minimale d'un mot de passe, délai d'installation des mises à jour, " +
+        "fréquence de sauvegarde des bases de production, durée de conservation des sauvegardes quotidiennes, plafond d'un repas en France, " +
+        "durée de conservation des images de vidéosurveillance.",
+      tools: variant === "direct" ? ["search_knowledge", "code_interpreter"] : ["search_knowledge", "code_interpreter", "code_mode"],
+      sandbox: true,
+      checks: [
+        {
+          type: "answer_includes",
+          groups: [
+            ["trois", "3 jours", "3 j"],
+            ["30 €", "30€", "30 euros"],
+            ["14 caract", "14"],
+            ["sept jours", "7 jours"],
+            ["quatre heures", "4 heures", "4 h"],
+            ["trente-cinq", "35 jours"],
+            ["25 €", "25€", "25 euros"],
+            ["trente jours", "30 jours"],
+          ],
+        },
+      ],
+    }),
+  ),
+  // Le cas où le mode code doit briller : un connecteur renvoie 160 tickets
+  // (≈ 20 000 caractères) dont il ne faut garder qu'un comptage.
+  // 26 ouverts et critiques ; Messagerie en a le plus (7).
+  ...(["direct", "mode-code"] as const).map(
+    (variant): EvalCase => ({
+      id: variant === "direct" ? "tickets-critiques-direct" : "tickets-critiques-mode-code",
+      category: "outils",
+      description: variant === "direct" ? "Gros résultat de connecteur à compter, outils appelés un par un" : "Même comptage, avec le mode code",
+      question:
+        "Dans notre Jira, combien y a-t-il de tickets OUVERTS de priorité critique au total ? " +
+        "Et quelle équipe en a le plus, avec combien ?",
+      tools: variant === "direct" ? ["code_interpreter"] : ["code_interpreter", "code_mode"],
+      sandbox: true,
+      connector: {
+        name: "Jira",
+        tools: [{ name: "list_issues", title: "Lister les tickets", description: "Liste tous les tickets Jira (JSON).", access: "read", result: JSON.stringify(TICKETS) }],
+      },
+      checks: [
+        // Avec le mode code, Jira est appelé DEPUIS le programme (absent des appels directs).
+        { type: "tool_called", tool: variant === "direct" ? "mcp_jira_eval0c_list_issues" : "run_code_with_tools" },
+        { type: "answer_includes", groups: [["26"], ["messagerie"], ["7"]] },
+      ],
+    }),
+  ),
+  // Découverte progressive : trois connecteurs (24 outils, descriptions et schémas
+  // complets). Toutes les descriptions d'emblée, ou seulement une ligne par
+  // outil de connecteur et load_tools. Même question, même justesse attendue.
+  ...(["tous-decrits", "decouverte"] as const).flatMap((variant): EvalCase[] => [
+    {
+      id: `ticket-statut-${variant}`,
+      category: "outils",
+      description: variant === "decouverte" ? "Un outil parmi 24 de trois connecteurs, chargé à la demande" : "Un outil parmi 24 de trois connecteurs, tous décrits d'emblée",
+      question: "Où en est le ticket PROJ-142 dans Jira, et qui s'en occupe ?",
+      tools: ["search_knowledge"],
+      connectors: [jira, crm, drive],
+      ...(variant === "decouverte" ? { discovery: true as const } : {}),
+      checks: [
+        { type: "tool_called", tool: "mcp_jira_eval1c_get_issue" },
+        { type: "answer_includes", groups: [["en revue"], ["morel"]] },
+      ],
+    },
+    {
+      id: `compte-client-${variant}`,
+      category: "outils",
+      description: variant === "decouverte" ? "Bon connecteur (CRM) parmi trois, chargé à la demande" : "Bon connecteur (CRM) parmi trois, tous décrits d'emblée",
+      question: "Qui suit le compte Brasserie Vauban chez nous, et quand son contrat est-il renouvelé ?",
+      tools: ["search_knowledge"],
+      connectors: [jira, crm, drive],
+      ...(variant === "decouverte" ? { discovery: true as const } : {}),
+      checks: [
+        { type: "answer_includes", groups: [["claire petit"], ["2027"]] },
+      ],
+    },
+  ]),
+  // Croiser deux connecteurs : comptes du CRM (30) et tickets de Jira (150, liés
+  // par l'identifiant du compte). Sans programme, le modèle lit les deux listes en
+  // entier et fait la jointure « de tête » ; avec, le programme la fait.
+  ...(["direct", "mode-code"] as const).map(
+    (variant): EvalCase => ({
+      id: `clients-or-critiques-${variant}`,
+      category: "outils",
+      description: variant === "direct" ? "Jointure de deux connecteurs (CRM × Jira), outils appelés un par un" : "Même jointure, avec le mode code",
+      question:
+        "Parmi nos comptes clients de niveau Or, lesquels ont au moins un ticket de support OUVERT de priorité critique ? " +
+        "Donne leurs noms et le nombre total de ces tickets.",
+      tools: variant === "direct" ? ["code_interpreter"] : ["code_interpreter", "code_mode"],
+      sandbox: true,
+      connectors: [
+        { name: "Salesforce", tools: [{ name: "list_accounts", title: "Lister les comptes", description: "Liste tous les comptes clients (JSON) : identifiant, nom, niveau de contrat, responsable.", access: "read", result: JSON.stringify(ACCOUNTS) }] },
+        { name: "Jira", tools: [{ name: "list_issues", title: "Lister les tickets", description: "Liste tous les tickets de support (JSON) ; « account » est l'identifiant du compte client.", access: "read", result: JSON.stringify(SUPPORT) }] },
+      ],
+      checks: [
+        { type: "tool_called", tool: variant === "direct" ? "mcp_jira_eval2c_list_issues" : "run_code_with_tools" },
+        { type: "answer_includes", groups: [...GOLD_CRITICAL.accounts.map((name) => [name]), [String(GOLD_CRITICAL.total)]] },
+        // Pas d'« answer_excludes » sur les comptes Or sans ticket : une réponse juste les
+        // cite souvent (« Groupe Hélios n'en a pas »). Mesuré le 27 novembre.
+      ],
+    }),
+  ),
 ];

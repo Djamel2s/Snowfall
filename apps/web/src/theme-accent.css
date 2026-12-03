@@ -1,4 +1,4 @@
-/* Couleur de l'interface GÉNÉRÉE par scripts/generate-accent-theme.mjs (1613 déclarations) : ne pas modifier à la main.
+/* Couleur de l'interface GÉNÉRÉE par scripts/generate-accent-theme.mjs (2029 déclarations) : ne pas modifier à la main.
    Active seulement sous :root[data-accent] (couleur choisie par l'organisation). */
 
 :root[data-accent][data-theme="dark"] {
@@ -1070,6 +1070,21 @@ html[data-accent][data-theme="dark"] {
   color: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(18.4% * var(--accent-saturation, 1))) 44.7%);
 }
 
+:root[data-accent][data-theme="dark"] .composer > .composer-knowledge .knowledge-toggle {
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(52.4% * var(--accent-saturation, 1))) 8.2% / 0.78);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .25);
+}
+
+:root[data-accent][data-theme="dark"] .composer > .composer-knowledge .knowledge-toggle.on {
+  background: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(54.2% * var(--accent-saturation, 1))) 18.8% / 0.85);
+}
+
+:root[data-accent][data-theme="dark"] .message-user .message-body > p {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 81% / 0.14);
+  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(74.2% * var(--accent-saturation, 1))) 74.1% / 0.1);
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(60% * var(--accent-saturation, 1))) 91.2%);
+}
+
 :root[data-accent][data-theme="dark"] .knowledge-toggle {
   border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.12);
   background: transparent;
@@ -1292,6 +1307,66 @@ html[data-accent][data-theme="dark"] {
   color: #ffd7a1;
 }
 
+:root[data-accent][data-theme="dark"] .artifact-note-ok,
+:root[data-accent][data-theme="dark"] .artifact-pick-hint {
+  color: #9fd3b4;
+}
+
+:root[data-accent][data-theme="dark"] .artifact-pick-toggle[aria-pressed="true"] {
+  border-color: rgba(245, 180, 80, .55);
+  background: rgba(245, 180, 80, .12);
+  color: #ffd7a1;
+}
+
+:root[data-accent][data-theme="dark"] .artifact-pick {
+  border-top: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.1);
+  background: hsl(calc(219deg + var(--accent-shift, 0deg)) min(100%, calc(46.7% * var(--accent-saturation, 1))) 11.8% / 0.96);
+}
+
+:root[data-accent][data-theme="dark"] .artifact-pick-head span {
+  color: #ffd7a1;
+}
+
+:root[data-accent][data-theme="dark"] .artifact-pick-actions input {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.14);
+  background: rgba(255, 255, 255, .03);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(61.1% * var(--accent-saturation, 1))) 92.9%);
+}
+
+:root[data-accent][data-theme="dark"] .artifact-pick-actions button {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.16);
+  background: transparent;
+  color: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 90.6%);
+}
+
+:root[data-accent][data-theme="dark"] .artifact-pick-actions .artifact-pick-edit {
+  border-color: transparent;
+  background: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(61.1% * var(--accent-saturation, 1))) 92.9%);
+  color: hsl(calc(219deg + var(--accent-shift, 0deg)) min(100%, calc(50% * var(--accent-saturation, 1))) 7.8%);
+}
+
+:root[data-accent][data-theme="dark"] .composer-target,
+:root[data-accent][data-theme="dark"] .message-target {
+  border: 1px solid rgba(245, 180, 80, .35);
+  background: rgba(245, 180, 80, .08);
+  color: #ffd7a1;
+}
+
+:root[data-accent][data-theme="dark"] .composer-target button {
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+:root[data-accent][data-theme="dark"] .artifact-library li {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.1);
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(29.8% * var(--accent-saturation, 1))) 81.6%);
+}
+
+:root[data-accent][data-theme="dark"] .artifact-empty {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(22.4% * var(--accent-saturation, 1))) 64.1%);
+}
+
 :root[data-accent][data-theme="dark"] .message-file-figure {
   border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.12);
   background: rgba(255, 255, 255, .02);
@@ -1449,6 +1524,29 @@ html[data-accent][data-theme="dark"] {
   border: 0;
   background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 86.3% / 0.14);
   color: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 94.5%);
+}
+
+:root[data-accent][data-theme="dark"] .chat-topbar .topbar-icon {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(23.8% * var(--accent-saturation, 1))) 64.5%);
+}
+
+:root[data-accent][data-theme="dark"] .chat-topbar .topbar-current {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(51.4% * var(--accent-saturation, 1))) 92.7%);
+}
+
+:root[data-accent][data-theme="dark"] .topbar-project {
+  border: 0;
+  background: transparent;
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(27.2% * var(--accent-saturation, 1))) 70.4%);
+}
+
+:root[data-accent][data-theme="dark"] .topbar-project:hover {
+  background: rgba(255, 255, 255, .06);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(51.4% * var(--accent-saturation, 1))) 92.7%);
+}
+
+:root[data-accent][data-theme="dark"] .topbar-crumb {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(19.2% * var(--accent-saturation, 1))) 41.8%);
 }
 
 :root[data-accent][data-theme="dark"] .chat-actions-primary {
@@ -1861,10 +1959,6 @@ html[data-accent][data-theme="dark"] {
   color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(16.7% * var(--accent-saturation, 1))) 48%);
 }
 
-:root[data-accent][data-theme="dark"] .connector-logo svg {
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, .06);
-}
-
 :root[data-accent][data-theme="dark"] .connector-logo img {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, .06);
 }
@@ -1872,23 +1966,6 @@ html[data-accent][data-theme="dark"] {
 :root[data-accent][data-theme="dark"] .entity-icon-badge {
   background: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(28.9% * var(--accent-saturation, 1))) 8.8%);
   color: #9ee6c0;
-}
-
-:root[data-accent][data-theme="dark"] .icon-picker-button {
-  border: 0;
-  background: none;
-  color: inherit;
-}
-
-:root[data-accent][data-theme="dark"] .icon-picker-button:focus-visible {
-  outline: 2px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 81%);
-}
-
-:root[data-accent][data-theme="dark"] .icon-picker-camera,
-:root[data-accent][data-theme="dark"] .icon-picker-remove {
-  border: 0;
-  background: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(22.2% * var(--accent-saturation, 1))) 21.2%);
-  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(60% * var(--accent-saturation, 1))) 92.2%);
 }
 
 :root[data-accent][data-theme="dark"] .connector-name {
@@ -2830,8 +2907,758 @@ html[data-accent][data-theme="dark"] {
   color: #ffd36e;
 }
 
+:root[data-accent][data-theme="dark"] .creation-title {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(56.5% * var(--accent-saturation, 1))) 91%);
+}
+
+:root[data-accent][data-theme="dark"] .creation-photo {
+  border: 0;
+  background: transparent;
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(36.2% * var(--accent-saturation, 1))) 72.4%);
+}
+
+:root[data-accent][data-theme="dark"] .creation-photo img {
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .35);
+}
+
+:root[data-accent][data-theme="dark"] .creation-photo:hover {
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 93.1%);
+}
+
+:root[data-accent][data-theme="dark"] .creation-input {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.12);
+  outline: none;
+  background: rgba(255, 255, 255, .03);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(56.5% * var(--accent-saturation, 1))) 91%);
+}
+
+:root[data-accent][data-theme="dark"] .creation-input:focus {
+  border-color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 86.3% / 0.45);
+}
+
+:root[data-accent][data-theme="dark"] .creation-input::placeholder {
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(21.7% * var(--accent-saturation, 1))) 37.1%);
+}
+
+:root[data-accent][data-theme="dark"] .creation-file {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.12);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(56.5% * var(--accent-saturation, 1))) 91%);
+}
+
+:root[data-accent][data-theme="dark"] .creation-file button {
+  border: 0;
+  background: none;
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(18.5% * var(--accent-saturation, 1))) 58.6%);
+}
+
+:root[data-accent][data-theme="dark"] .creation-add {
+  border: 1px dashed hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.22);
+  background: transparent;
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(24.6% * var(--accent-saturation, 1))) 72.9%);
+}
+
+:root[data-accent][data-theme="dark"] .creation-add:hover {
+  border-color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 86.3% / 0.5);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(58.6% * var(--accent-saturation, 1))) 94.3%);
+}
+
+:root[data-accent][data-theme="dark"] .message-day {
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(17.6% * var(--accent-saturation, 1))) 56.7%);
+}
+
+:root[data-accent][data-theme="dark"] .message-day::before,
+:root[data-accent][data-theme="dark"] .message-day::after {
+  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.1);
+}
+
+:root[data-accent][data-theme="dark"] .message-time {
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(17.6% * var(--accent-saturation, 1))) 56.7%);
+}
+
+:root[data-accent][data-theme="dark"] .rail-badge {
+  background: #8ee6b8;
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(59% * var(--accent-saturation, 1))) 7.6%);
+  box-shadow: 0 0 0 2px hsl(calc(222deg + var(--accent-shift, 0deg)) min(100%, calc(48.1% * var(--accent-saturation, 1))) 5.3%);
+}
+
+:root[data-accent][data-theme="dark"] .creation-studio select {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.14);
+  background: rgba(255, 255, 255, .03);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(56.5% * var(--accent-saturation, 1))) 91%);
+}
+
+:root[data-accent][data-theme="dark"] .creation-studio select option {
+  background: hsl(calc(220deg + var(--accent-shift, 0deg)) min(100%, calc(46.2% * var(--accent-saturation, 1))) 10.2%);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(56.5% * var(--accent-saturation, 1))) 91%);
+}
+
+:root[data-accent][data-theme="dark"] .base-book-more {
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(42.6% * var(--accent-saturation, 1))) 19.8%);
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 90.6%);
+  box-shadow: 0 0 0 2px hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(48% * var(--accent-saturation, 1))) 9.8%);
+}
+
+:root[data-accent][data-theme="dark"] .emblem-count {
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(42.6% * var(--accent-saturation, 1))) 19.8%);
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 90.6%);
+  box-shadow: 0 0 0 2px hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(48% * var(--accent-saturation, 1))) 9.8%);
+}
+
+:root[data-accent][data-theme="dark"] .emblem-lock {
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(42.6% * var(--accent-saturation, 1))) 19.8%);
+  color: #ffd36e;
+  box-shadow: 0 0 0 2px hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(48% * var(--accent-saturation, 1))) 9.8%);
+}
+
+:root[data-accent][data-theme="dark"] .skill-open {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.12);
+  background: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 80.6% / 0.05);
+}
+
+:root[data-accent][data-theme="dark"] .task-emblem-badge {
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(42.6% * var(--accent-saturation, 1))) 19.8%);
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 90.6%);
+  box-shadow: 0 0 0 2px hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(48% * var(--accent-saturation, 1))) 9.8%);
+}
+
+:root[data-accent][data-theme="dark"] .task-ghost {
+  border: 1.5px dashed hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.35);
+  background: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 80.6% / 0.06);
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 86.3%);
+}
+
+:root[data-accent][data-theme="dark"] .grid-tile-added.warn {
+  background: #ffd36e;
+}
+
+:root[data-accent][data-theme="dark"] .grid-tile-added.muted {
+  background: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(16.7% * var(--accent-saturation, 1))) 48%);
+}
+
+:root[data-accent][data-theme="dark"] .connector-picks .connector-pick {
+  filter: grayscale(.7);
+}
+
+:root[data-accent][data-theme="dark"] .connector-picks .connector-pick[aria-pressed="true"] {
+  border-color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 86.3% / 0.6);
+  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 86.3% / 0.09);
+  box-shadow: 0 0 0 3px hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 86.3% / 0.07), 0 8px 22px hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(66.7% * var(--accent-saturation, 1))) 58.8% / 0.16);
+  filter: none;
+}
+
+:root[data-accent][data-theme="dark"] .agent-studio .list-section-head {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(56.5% * var(--accent-saturation, 1))) 91%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-bar {
+  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.12);
+}
+
+:root[data-accent][data-theme="dark"] .usage-bar span {
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-block {
+  border-top: 1px solid var(--sidebar-border);
+}
+
+:root[data-accent][data-theme="dark"] .usage-block .usage-bar.warn span,
+:root[data-accent][data-theme="dark"] .settings-member-bar.warn span {
+  background: #ffd36e;
+}
+
+:root[data-accent][data-theme="dark"] .usage-block .usage-bar.over span,
+:root[data-accent][data-theme="dark"] .settings-member-bar.over span {
+  background: #ff8a86;
+}
+
+:root[data-accent][data-theme="dark"] .usage-separator {
+  border: 0;
+  border-top: 1px solid var(--sidebar-border);
+}
+
+:root[data-accent][data-theme="dark"] .sidebar-bottom:has(.usage-block) .account-row {
+  border-top: 0;
+}
+
+:root[data-accent][data-theme="dark"] .my-usage {
+  background: hsl(calc(219deg + var(--accent-shift, 0deg)) min(100%, calc(51.5% * var(--accent-saturation, 1))) 6.5%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-empty {
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(17.6% * var(--accent-saturation, 1))) 56.7%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-empty svg {
+  color: #8fe3c2;
+}
+
+:root[data-accent][data-theme="dark"] .usage-card {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.1);
+  background: linear-gradient(160deg, hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(76.8% * var(--accent-saturation, 1))) 56.1% / 0.07), rgba(255, 255, 255, .015) 55%), hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(49% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-ring-track {
+  fill: none;
+  stroke: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.1);
+}
+
+:root[data-accent][data-theme="dark"] .usage-ring-value {
+  fill: none;
+  stroke: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(76.8% * var(--accent-saturation, 1))) 56.1%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-ring.warn .usage-ring-value {
+  stroke: #ffd36e;
+}
+
+:root[data-accent][data-theme="dark"] .usage-ring.over .usage-ring-value {
+  stroke: #ff8a86;
+}
+
+:root[data-accent][data-theme="dark"] .usage-ring-center strong {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 96.7%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-ring-center small {
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(17.6% * var(--accent-saturation, 1))) 56.7%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-stat {
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(76.8% * var(--accent-saturation, 1))) 56.1%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-stat strong {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 96.7%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-stat + .usage-stat {
+  color: hsl(calc(247deg + var(--accent-shift, 0deg)) min(100%, calc(69.4% * var(--accent-saturation, 1))) 71.8%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-tools {
+  border-top: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.08);
+}
+
+:root[data-accent][data-theme="dark"] .usage-tool {
+  background: rgba(255, 255, 255, .05);
+  color: #8fe3c2;
+}
+
+:root[data-accent][data-theme="dark"] .usage-tool strong {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(56.5% * var(--accent-saturation, 1))) 91%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-curve-line {
+  fill: none;
+  stroke: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-curve-cursor {
+  stroke: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.3);
+}
+
+:root[data-accent][data-theme="dark"] .usage-curve-dot {
+  border: 2px solid hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(49% * var(--accent-saturation, 1))) 10%);
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-curve-axis {
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(16.7% * var(--accent-saturation, 1))) 48%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-tip {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.16);
+  background: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(48.1% * var(--accent-saturation, 1))) 10.6%);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .45);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(28.4% * var(--accent-saturation, 1))) 78.6%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-tip strong {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 96.7%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-donut-center strong {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 96.7%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-donut-center small {
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(17.6% * var(--accent-saturation, 1))) 56.7%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-donut-icon,
+:root[data-accent][data-theme="dark"] .usage-legend-icon {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(28.4% * var(--accent-saturation, 1))) 78.6%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-legend li.on {
+  background: rgba(255, 255, 255, .05);
+}
+
+:root[data-accent][data-theme="dark"] .usage-legend-value {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(56.5% * var(--accent-saturation, 1))) 91%);
+}
+
+:root[data-accent][data-theme="dark"] .usage-other {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(28.4% * var(--accent-saturation, 1))) 78.6%);
+}
+
+:root[data-accent][data-theme="dark"] .message-cost {
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(17.6% * var(--accent-saturation, 1))) 56.7%);
+}
+
+:root[data-accent][data-theme="dark"] .context-ring-button {
+  border: 0;
+  background: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(52.9% * var(--accent-saturation, 1))) 6.7% / 0.6);
+}
+
+:root[data-accent][data-theme="dark"] .context-ring-button:hover {
+  background: rgba(255, 255, 255, .08);
+}
+
+:root[data-accent][data-theme="dark"] .context-ring-track {
+  fill: none;
+  stroke: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.16);
+}
+
+:root[data-accent][data-theme="dark"] .context-ring-value {
+  fill: none;
+  stroke: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78%);
+}
+
+:root[data-accent][data-theme="dark"] .context-ring-button.warn .context-ring-value {
+  stroke: #ffd36e;
+}
+
+:root[data-accent][data-theme="dark"] .context-ring-button.full .context-ring-value {
+  stroke: #ff8a86;
+}
+
+:root[data-accent][data-theme="dark"] .context-ring-detail {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.14);
+  background: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(48.1% * var(--accent-saturation, 1))) 10.6%);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .45);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(56.5% * var(--accent-saturation, 1))) 91%);
+}
+
+:root[data-accent][data-theme="dark"] .context-ring-head small {
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(17.6% * var(--accent-saturation, 1))) 56.7%);
+}
+
+:root[data-accent][data-theme="dark"] .context-ring-meter {
+  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.12);
+}
+
+:root[data-accent][data-theme="dark"] .context-part-system {
+  background: hsl(calc(254deg + var(--accent-shift, 0deg)) min(100%, calc(79.2% * var(--accent-saturation, 1))) 81.2%);
+}
+
+:root[data-accent][data-theme="dark"] .context-part-tools {
+  background: #8fe3c2;
+}
+
+:root[data-accent][data-theme="dark"] .context-part-summary {
+  background: #ffd36e;
+}
+
+:root[data-accent][data-theme="dark"] .context-part-messages {
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78%);
+}
+
+:root[data-accent][data-theme="dark"] .context-part-free {
+  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.18);
+}
+
+:root[data-accent][data-theme="dark"] .context-ring-parts {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(28.4% * var(--accent-saturation, 1))) 78.6%);
+}
+
+:root[data-accent][data-theme="dark"] .context-ring-usage {
+  border-top: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.1);
+}
+
+:root[data-accent][data-theme="dark"] .context-ring-usage dt {
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(17.6% * var(--accent-saturation, 1))) 56.7%);
+}
+
+:root[data-accent][data-theme="dark"] .context-ring-warning {
+  color: #ffd59a;
+}
+
+:root[data-accent][data-theme="dark"] .context-ring-hint {
+  color: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(18.8% * var(--accent-saturation, 1))) 60.4%);
+}
+
+:root[data-accent][data-theme="dark"] .context-ring-compact {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.16);
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78% / 0.1);
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 93.1%);
+}
+
+:root[data-accent][data-theme="dark"] .list-row-chip.danger {
+  background: rgba(255, 120, 120, .12);
+  color: #ffb0b0;
+}
+
+:root[data-accent][data-theme="dark"] .wf-node {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.14);
+  background: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(49.2% * var(--accent-saturation, 1))) 11.6%);
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 93.1%);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .25);
+}
+
+:root[data-accent][data-theme="dark"] .wf-node-agent {
+  border-top: 3px solid hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78% / 0.55);
+}
+
+:root[data-accent][data-theme="dark"] .wf-node-tool {
+  border-top: 3px solid rgba(158, 230, 192, .55);
+}
+
+:root[data-accent][data-theme="dark"] .wf-node.selected {
+  outline: 2px solid hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 74.9%);
+}
+
+:root[data-accent][data-theme="dark"] .wf-node.missing {
+  border-color: rgba(255, 150, 150, .5);
+}
+
+:root[data-accent][data-theme="dark"] .wf-node-main {
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+:root[data-accent][data-theme="dark"] .wf-node-icon {
+  background: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 80.6% / 0.1);
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 86.3%);
+}
+
+:root[data-accent][data-theme="dark"] .wf-node-tool .wf-node-icon {
+  background: rgba(158, 230, 192, .1);
+  color: #9ee6c0;
+}
+
+:root[data-accent][data-theme="dark"] .wf-node-kind {
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(21.9% * var(--accent-saturation, 1))) 58.8%);
+}
+
+:root[data-accent][data-theme="dark"] .wf-node-instruction {
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(29.3% * var(--accent-saturation, 1))) 73.9%);
+}
+
+:root[data-accent][data-theme="dark"] .wf-node-instruction.empty {
+  color: #ffcf8a;
+}
+
+:root[data-accent][data-theme="dark"] .wf-node-state {
+  border: 2px solid hsl(calc(219deg + var(--accent-shift, 0deg)) min(100%, calc(51.5% * var(--accent-saturation, 1))) 6.5%);
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(39.7% * var(--accent-saturation, 1))) 22.7%);
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 93.1%);
+}
+
+:root[data-accent][data-theme="dark"] .wf-node-state.done {
+  background: #1f6b4b;
+  color: #d9ffe9;
+}
+
+:root[data-accent][data-theme="dark"] .wf-node-state.current {
+  background: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(59.1% * var(--accent-saturation, 1))) 34.5%);
+}
+
+:root[data-accent][data-theme="dark"] .wf-node-state.waiting {
+  background: #7a5a12;
+  color: #fff0c9;
+}
+
+:root[data-accent][data-theme="dark"] .wf-node-state.error {
+  background: #7d2b2b;
+  color: #ffdcdc;
+}
+
+:root[data-accent][data-theme="dark"] .wf-state-current {
+  box-shadow: 0 0 0 1px hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 74.9% / 0.5), 0 6px 22px hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(76.8% * var(--accent-saturation, 1))) 56.1% / 0.3);
+}
+
+:root[data-accent][data-theme="dark"] .wf-state-waiting {
+  border-color: rgba(255, 211, 110, .45);
+}
+
+:root[data-accent][data-theme="dark"] .wf-state-error {
+  border-color: rgba(255, 140, 140, .5);
+}
+
+:root[data-accent][data-theme="dark"] .wf-satellite {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.14);
+  background: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 80.6% / 0.06);
+  color: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(67% * var(--accent-saturation, 1))) 77.5%);
+}
+
+:root[data-accent][data-theme="dark"] .wf-trigger {
+  border-color: rgba(255, 211, 110, .28);
+  background: rgba(255, 211, 110, .07);
+}
+
+:root[data-accent][data-theme="dark"] .wf-trigger .wf-node-icon {
+  background: rgba(255, 211, 110, .14);
+  color: #ffd36e;
+}
+
+:root[data-accent][data-theme="dark"] .wf-link-line {
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78% / 0.35);
+}
+
+:root[data-accent][data-theme="dark"] .wf-link-line::after {
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-left: 7px solid hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78% / 0.55);
+}
+
+:root[data-accent][data-theme="dark"] .wf-link-add {
+  border: 1px solid hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78% / 0.45);
+  background: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(49.2% * var(--accent-saturation, 1))) 11.6%);
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 86.3%);
+}
+
+:root[data-accent][data-theme="dark"] .wf-add {
+  border: 1px dashed hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78% / 0.35);
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78% / 0.03);
+  box-shadow: none;
+  color: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(67% * var(--accent-saturation, 1))) 77.5%);
+}
+
+:root[data-accent][data-theme="dark"] .wf-add:hover {
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78% / 0.08);
+}
+
+:root[data-accent][data-theme="dark"] .wf-flow.compact .wf-node {
+  box-shadow: none;
+}
+
+:root[data-accent][data-theme="dark"] .workflow-name {
+  border: 1px solid transparent;
+  background: transparent;
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 96.7%);
+}
+
+:root[data-accent][data-theme="dark"] .workflow-name:hover,
+:root[data-accent][data-theme="dark"] .workflow-name:focus {
+  border-color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.2);
+  background: rgba(255, 255, 255, .03);
+  outline: none;
+}
+
+:root[data-accent][data-theme="dark"] .workflow-action {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.18);
+  background: rgba(255, 255, 255, .03);
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 93.1%);
+}
+
+:root[data-accent][data-theme="dark"] .workflow-action.primary {
+  border-color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 74.9% / 0.5);
+  background: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(60% * var(--accent-saturation, 1))) 41.2%);
+  color: #fff;
+}
+
+:root[data-accent][data-theme="dark"] .workflow-canvas {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.1);
+  background: radial-gradient(hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.1) 1px, transparent 1px) 0 0 / 18px 18px, hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(54.5% * var(--accent-saturation, 1))) 8.6%);
+}
+
+:root[data-accent][data-theme="dark"] .workflow-inspector {
+  border: 1px solid hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 74.9% / 0.25);
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(49% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="dark"] .workflow-field {
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(29.3% * var(--accent-saturation, 1))) 73.9%);
+}
+
+:root[data-accent][data-theme="dark"] .workflow-field select {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.16);
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(54.5% * var(--accent-saturation, 1))) 8.6%);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(56.5% * var(--accent-saturation, 1))) 91%);
+}
+
+:root[data-accent][data-theme="dark"] .workflow-field select option {
+  background: hsl(calc(220deg + var(--accent-shift, 0deg)) min(100%, calc(46.2% * var(--accent-saturation, 1))) 10.2%);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(56.5% * var(--accent-saturation, 1))) 91%);
+}
+
+:root[data-accent][data-theme="dark"] .workflow-runs li.selected {
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78% / 0.06);
+}
+
+:root[data-accent][data-theme="dark"] .workflow-run {
+  border: 0;
+  background: transparent;
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(45.9% * var(--accent-saturation, 1))) 85.5%);
+}
+
+:root[data-accent][data-theme="dark"] .workflow-run-steps {
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(21.9% * var(--accent-saturation, 1))) 58.8%);
+}
+
+:root[data-accent][data-theme="dark"] .task-preview {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.1);
+  background: radial-gradient(hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.08) 1px, transparent 1px) 0 0 / 14px 14px, hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(54.5% * var(--accent-saturation, 1))) 8.6%);
+}
+
+:root[data-accent][data-theme="dark"] .task-hook code {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.14);
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(54.5% * var(--accent-saturation, 1))) 8.6%);
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 93.1%);
+}
+
+:root[data-accent][data-theme="dark"] .task-hook-example {
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(54.5% * var(--accent-saturation, 1))) 8.6%);
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 86.3%);
+}
+
+:root[data-accent][data-theme="dark"] .wf-glyphs .variant {
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 86.3%);
+}
+
+:root[data-accent][data-theme="dark"] .wf-step-item {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.1);
+  background: rgba(255, 255, 255, .02);
+}
+
+:root[data-accent][data-theme="dark"] .wf-step-item.open {
+  border-color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 74.9% / 0.35);
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78% / 0.04);
+}
+
+:root[data-accent][data-theme="dark"] .wf-step-toggle {
+  border: 0;
+  background: transparent;
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 93.1%);
+}
+
+:root[data-accent][data-theme="dark"] .wf-step-number {
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78% / 0.12);
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 86.3%);
+}
+
+:root[data-accent][data-theme="dark"] .wf-step-icon {
+  color: #9ee6c0;
+}
+
+:root[data-accent][data-theme="dark"] .wf-step-label small {
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(26.3% * var(--accent-saturation, 1))) 64.9%);
+}
+
+:root[data-accent][data-theme="dark"] .wf-step-add button {
+  border: 1px dashed hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78% / 0.35);
+  background: transparent;
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 86.3%);
+}
+
+:root[data-accent][data-theme="dark"] .wf-step-add button:hover {
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78% / 0.06);
+}
+
+:root[data-accent][data-theme="dark"] .workflow-run-list li.selected {
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78% / 0.07);
+}
+
+:root[data-accent][data-theme="dark"] .workflow-stage {
+  background: radial-gradient(hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.09) 1px, transparent 1px) 0 0 / 20px 20px, hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(54.5% * var(--accent-saturation, 1))) 8.6%);
+}
+
+:root[data-accent][data-theme="dark"] .workflow-lane {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.1);
+  background: radial-gradient(hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.07) 1px, transparent 1px) 0 0 / 16px 16px, hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(51% * var(--accent-saturation, 1))) 9.6%);
+}
+
+:root[data-accent][data-theme="dark"] .workflow-lane-head {
+  border: 0;
+  background: transparent;
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 93.1%);
+}
+
+:root[data-accent][data-theme="dark"] .workflow-lane-head:hover {
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78% / 0.06);
+}
+
+:root[data-accent][data-theme="dark"] .workflow-lane-head small {
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(26.3% * var(--accent-saturation, 1))) 64.9%);
+}
+
+:root[data-accent][data-theme="dark"] .wf-node.highlight {
+  border-color: #ffd36e;
+  box-shadow: 0 0 0 2px rgba(255, 211, 110, .45), 0 6px 22px rgba(255, 211, 110, .2);
+}
+
+:root[data-accent][data-theme="dark"] .wf-link-path {
+  fill: none;
+  stroke: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78% / 0.42);
+}
+
+:root[data-accent][data-theme="dark"] .wf-links marker path {
+  fill: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78% / 0.7);
+}
+
+:root[data-accent][data-theme="dark"] .connector-features-head strong {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(61.1% * var(--accent-saturation, 1))) 92.9%);
+}
+
+:root[data-accent][data-theme="dark"] .connector-features-head small {
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(26.3% * var(--accent-saturation, 1))) 64.9%);
+}
+
+:root[data-accent][data-theme="dark"] .connector-features-search {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.14);
+  background: rgba(255, 255, 255, .03);
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(26.3% * var(--accent-saturation, 1))) 64.9%);
+}
+
+:root[data-accent][data-theme="dark"] .connector-features-search input {
+  border: 0;
+  background: transparent;
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 93.1%);
+  outline: none;
+}
+
+:root[data-accent][data-theme="dark"] .connector-features li {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.08);
+  background: rgba(255, 255, 255, .02);
+}
+
+:root[data-accent][data-theme="dark"] .connector-feature-row {
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+:root[data-accent][data-theme="dark"] button.connector-feature-row:hover {
+  background: rgba(255, 255, 255, .03);
+}
+
+:root[data-accent][data-theme="dark"] .connector-feature-icon {
+  background: rgba(158, 230, 192, .1);
+  color: #9ee6c0;
+}
+
+:root[data-accent][data-theme="dark"] .connector-feature-icon.write {
+  background: rgba(255, 211, 110, .1);
+  color: #ffd36e;
+}
+
+:root[data-accent][data-theme="dark"] .connector-feature-text strong {
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 93.1%);
+}
+
+:root[data-accent][data-theme="dark"] .connector-feature-text small {
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(26.3% * var(--accent-saturation, 1))) 64.9%);
+}
+
 :root[data-accent][data-theme="dark"] .provider-logo-openai,
 :root[data-accent][data-theme="dark"] .provider-logo-anthropic,
+:root[data-accent][data-theme="dark"] .provider-logo-groq,
+:root[data-accent][data-theme="dark"] .provider-logo-xai,
+:root[data-accent][data-theme="dark"] .provider-logo-openrouter,
+:root[data-accent][data-theme="dark"] .provider-logo-scaleway,
 :root[data-accent][data-theme="dark"] .provider-logo-local,
 :root[data-accent][data-theme="dark"] .provider-logo-custom {
   filter: invert(1) brightness(.92);
@@ -3125,6 +3952,15 @@ html[data-accent][data-theme="dark"] {
 :root[data-accent][data-theme="dark"] .welcome-agent-model {
   border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.12);
   color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(18.5% * var(--accent-saturation, 1))) 58.6%);
+}
+
+:root[data-accent][data-theme="dark"] .auto-ghost-mark {
+  fill: #f4f9ff;
+  filter: drop-shadow(0 0 4px hsl(calc(209deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 77.8% / 0.7));
+}
+
+:root[data-accent][data-theme="dark"] .auto-ghost-small .auto-ghost-mark {
+  filter: drop-shadow(0 0 2px hsl(calc(209deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 77.8% / 0.8));
 }
 
 :root[data-accent][data-theme="dark"] .message-avatar.message-avatar-agent {
@@ -3516,16 +4352,6 @@ html[data-accent][data-theme="dark"] {
   color: #ffd6db;
 }
 
-:root[data-accent][data-theme="dark"] .responder-chip-button {
-  border: 0;
-  background: transparent;
-}
-
-:root[data-accent][data-theme="dark"] .responder-chip-button:hover,
-:root[data-accent][data-theme="dark"] .responder-chip-button[aria-expanded="true"] {
-  background: rgba(255, 255, 255, .06);
-}
-
 :root[data-accent][data-theme="dark"] .markdown {
   color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(29.8% * var(--accent-saturation, 1))) 81.6%);
 }
@@ -3701,38 +4527,111 @@ html[data-accent][data-theme="dark"] {
 
 :root[data-accent][data-theme="dark"] .md-artifact {
   border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.12);
-  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 81% / 0.04);
+  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 81% / 0.035);
+}
+
+:root[data-accent][data-theme="dark"] .md-artifact:not(.pending):hover {
+  border-color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 81% / 0.3);
+  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 81% / 0.06);
 }
 
 :root[data-accent][data-theme="dark"] .md-artifact-open {
   border: 0;
   background: transparent;
+  color: inherit;
+}
+
+:root[data-accent][data-theme="dark"] .md-artifact-icon {
+  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 81% / 0.1);
   color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 81%);
 }
 
-:root[data-accent][data-theme="dark"] .md-artifact-open strong {
+:root[data-accent][data-theme="dark"] .md-artifact-text strong {
   color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(61.1% * var(--accent-saturation, 1))) 92.9%);
 }
 
-:root[data-accent][data-theme="dark"] .md-artifact-open small {
+:root[data-accent][data-theme="dark"] .md-artifact-text small {
   color: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(23.7% * var(--accent-saturation, 1))) 59.4%);
-}
-
-:root[data-accent][data-theme="dark"] .md-artifact-open:hover {
-  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 81% / 0.07);
 }
 
 :root[data-accent][data-theme="dark"] .md-artifact-code {
   border: 0;
-  border-left: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.1);
   background: transparent;
   color: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(23.7% * var(--accent-saturation, 1))) 59.4%);
 }
 
 :root[data-accent][data-theme="dark"] .md-artifact-code:hover,
 :root[data-accent][data-theme="dark"] .md-artifact-code[aria-expanded="true"] {
-  background: rgba(255, 255, 255, .05);
+  background: rgba(255, 255, 255, .06);
   color: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 94.1%);
+}
+
+:root[data-accent][data-theme="dark"] .md-artifact-spinner {
+  border: 2px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 81% / 0.2);
+  border-top-color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 81%);
+}
+
+:root[data-accent][data-theme="dark"] .md-proto {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.5% * var(--accent-saturation, 1))) 83.7% / 0.12);
+  background: radial-gradient(60% 70% at 50% 55%, hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 81% / 0.16), transparent 70%),
+    linear-gradient(160deg, hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 81% / 0.07), hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 81% / 0.015));
+}
+
+:root[data-accent][data-theme="dark"] .md-proto:not(.pending):hover {
+  border-color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 81% / 0.32);
+}
+
+:root[data-accent][data-theme="dark"] .md-proto-open {
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+:root[data-accent][data-theme="dark"] .md-proto-info strong {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(61.1% * var(--accent-saturation, 1))) 92.9%);
+}
+
+:root[data-accent][data-theme="dark"] .md-proto-info small {
+  color: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(23.7% * var(--accent-saturation, 1))) 59.4%);
+}
+
+:root[data-accent][data-theme="dark"] .md-proto-cta {
+  background: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(61.1% * var(--accent-saturation, 1))) 92.9%);
+  color: hsl(calc(220deg + var(--accent-shift, 0deg)) min(100%, calc(48.8% * var(--accent-saturation, 1))) 8.4%);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .3);
+}
+
+:root[data-accent][data-theme="dark"] .md-proto-open:hover .md-proto-cta {
+  background: #ffffff;
+}
+
+:root[data-accent][data-theme="dark"] .md-proto-cta.waiting {
+  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 81% / 0.12);
+  box-shadow: none;
+}
+
+:root[data-accent][data-theme="dark"] .md-proto-frame,
+:root[data-accent][data-theme="dark"] .md-proto-ghost {
+  box-shadow: 1px 1px 0 hsl(calc(222deg + var(--accent-shift, 0deg)) min(100%, calc(12.8% * var(--accent-saturation, 1))) 26.1%),
+    2px 2px 0 hsl(calc(223deg + var(--accent-shift, 0deg)) min(100%, calc(14.3% * var(--accent-saturation, 1))) 19.2%),
+    3px 3px 0 hsl(calc(225deg + var(--accent-shift, 0deg)) min(100%, calc(15% * var(--accent-saturation, 1))) 15.7%),
+    4px 4px 0 hsl(calc(227deg + var(--accent-shift, 0deg)) min(100%, calc(14.8% * var(--accent-saturation, 1))) 12%),
+    5px 5px 0 hsl(calc(223deg + var(--accent-shift, 0deg)) min(100%, calc(15.6% * var(--accent-saturation, 1))) 8.8%),
+    18px 26px 34px rgba(0, 0, 0, .55);
+}
+
+:root[data-accent][data-theme="dark"] .md-proto-frame::after {
+  background: linear-gradient(118deg, rgba(255, 255, 255, .22) 0%, rgba(255, 255, 255, .05) 38%, transparent 38.5%, transparent 100%);
+}
+
+:root[data-accent][data-theme="dark"] .md-proto-frame iframe {
+  border: 0;
+  background: transparent;
+}
+
+:root[data-accent][data-theme="dark"] .md-proto-ghost {
+  border: 3px solid hsl(calc(228deg + var(--accent-shift, 0deg)) min(100%, calc(26.3% * var(--accent-saturation, 1))) 14.9%);
+  background: linear-gradient(110deg, hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 81% / 0.05) 30%, hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 81% / 0.16) 50%, hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 81% / 0.05) 70%) 0 0 / 250% 100%;
 }
 
 :root[data-accent][data-theme="dark"] .md-link-unverified button {
@@ -4735,6 +5634,21 @@ html[data-accent][data-theme="light"] {
   color: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(18.4% * var(--accent-saturation, 1))) 55.3%);
 }
 
+:root[data-accent][data-theme="light"] .composer > .composer-knowledge .knowledge-toggle {
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(52.4% * var(--accent-saturation, 1))) 91.8% / 0.78);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.113);
+}
+
+:root[data-accent][data-theme="light"] .composer > .composer-knowledge .knowledge-toggle.on {
+  background: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(54.2% * var(--accent-saturation, 1))) 81.2% / 0.85);
+}
+
+:root[data-accent][data-theme="light"] .message-user .message-body > p {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.14);
+  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(74.1% * var(--accent-saturation, 1))) 50% / 0.1);
+  color: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
 :root[data-accent][data-theme="light"] .knowledge-toggle {
   border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.12);
   color: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(18.5% * var(--accent-saturation, 1))) 47.6%);
@@ -4947,6 +5861,58 @@ html[data-accent][data-theme="light"] {
   color: #3f311f;
 }
 
+:root[data-accent][data-theme="light"] .artifact-note-ok,
+:root[data-accent][data-theme="light"] .artifact-pick-hint {
+  color: #3c8359;
+}
+
+:root[data-accent][data-theme="light"] .artifact-pick-toggle[aria-pressed="true"] {
+  border-color: rgba(223, 140, 13, 0.55);
+  background: rgba(241, 152, 14, 0.12);
+  color: #3f311f;
+}
+
+:root[data-accent][data-theme="light"] .artifact-pick {
+  border-top: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.1);
+  background: hsl(calc(219deg + var(--accent-shift, 0deg)) min(100%, calc(46.7% * var(--accent-saturation, 1))) 88.2% / 0.96);
+}
+
+:root[data-accent][data-theme="light"] .artifact-pick-head span {
+  color: #3f311f;
+}
+
+:root[data-accent][data-theme="light"] .artifact-pick-actions input {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.14);
+  background: rgba(26, 26, 26, 0.03);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .artifact-pick-actions button {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.16);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .artifact-pick-actions .artifact-pick-edit {
+  background: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+  color: hsl(calc(219deg + var(--accent-shift, 0deg)) min(100%, calc(50% * var(--accent-saturation, 1))) 92.2%);
+}
+
+:root[data-accent][data-theme="light"] .composer-target,
+:root[data-accent][data-theme="light"] .message-target {
+  border: 1px solid rgba(241, 152, 14, 0.35);
+  background: rgba(241, 152, 14, 0.08);
+  color: #3f311f;
+}
+
+:root[data-accent][data-theme="light"] .artifact-library li {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.1);
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(29.8% * var(--accent-saturation, 1))) 18.4%);
+}
+
+:root[data-accent][data-theme="light"] .artifact-empty {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(22.4% * var(--accent-saturation, 1))) 35.9%);
+}
+
 :root[data-accent][data-theme="light"] .message-file-figure {
   border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.12);
   background: rgba(26, 26, 26, 0.02);
@@ -5087,6 +6053,27 @@ html[data-accent][data-theme="light"] {
 :root[data-accent][data-theme="light"] .feedback-comment button {
   background: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.14);
   color: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .chat-topbar .topbar-icon {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(23.8% * var(--accent-saturation, 1))) 35.5%);
+}
+
+:root[data-accent][data-theme="light"] .chat-topbar .topbar-current {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .topbar-project {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(27.2% * var(--accent-saturation, 1))) 29.6%);
+}
+
+:root[data-accent][data-theme="light"] .topbar-project:hover {
+  background: rgba(26, 26, 26, 0.06);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .topbar-crumb {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(19.2% * var(--accent-saturation, 1))) 58.2%);
 }
 
 :root[data-accent][data-theme="light"] .chat-actions-primary {
@@ -5462,10 +6449,6 @@ html[data-accent][data-theme="light"] {
   color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(16.7% * var(--accent-saturation, 1))) 52%);
 }
 
-:root[data-accent][data-theme="light"] .connector-logo svg {
-  box-shadow: 0 0 0 1px rgba(26, 26, 26, 0.06);
-}
-
 :root[data-accent][data-theme="light"] .connector-logo img {
   box-shadow: 0 0 0 1px rgba(26, 26, 26, 0.06);
 }
@@ -5473,16 +6456,6 @@ html[data-accent][data-theme="light"] {
 :root[data-accent][data-theme="light"] .entity-icon-badge {
   background: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(28.9% * var(--accent-saturation, 1))) 91.2%);
   color: #238a54;
-}
-
-:root[data-accent][data-theme="light"] .icon-picker-button:focus-visible {
-  outline: 2px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(34% * var(--accent-saturation, 1))) 19%);
-}
-
-:root[data-accent][data-theme="light"] .icon-picker-camera,
-:root[data-accent][data-theme="light"] .icon-picker-remove {
-  background: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(22.2% * var(--accent-saturation, 1))) 78.8%);
-  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
 }
 
 :root[data-accent][data-theme="light"] .connector-name {
@@ -6373,6 +7346,689 @@ html[data-accent][data-theme="light"] {
   color: #c48900;
 }
 
+:root[data-accent][data-theme="light"] .creation-title {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .creation-photo {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(36.5% * var(--accent-saturation, 1))) 37.6%);
+}
+
+:root[data-accent][data-theme="light"] .creation-photo img {
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.158);
+}
+
+:root[data-accent][data-theme="light"] .creation-photo:hover {
+  color: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .creation-input {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.12);
+  background: rgba(26, 26, 26, 0.03);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .creation-input:focus {
+  border-color: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.45);
+}
+
+:root[data-accent][data-theme="light"] .creation-input::placeholder {
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(21.7% * var(--accent-saturation, 1))) 62.9%);
+}
+
+:root[data-accent][data-theme="light"] .creation-file {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.12);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .creation-file button {
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(18.5% * var(--accent-saturation, 1))) 41.4%);
+}
+
+:root[data-accent][data-theme="light"] .creation-add {
+  border: 1px dashed hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.22);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(24.6% * var(--accent-saturation, 1))) 27.1%);
+}
+
+:root[data-accent][data-theme="light"] .creation-add:hover {
+  border-color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(34.3% * var(--accent-saturation, 1))) 13.7% / 0.5);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .message-day {
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(17.6% * var(--accent-saturation, 1))) 43.3%);
+}
+
+:root[data-accent][data-theme="light"] .message-day::before,
+:root[data-accent][data-theme="light"] .message-day::after {
+  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.1);
+}
+
+:root[data-accent][data-theme="light"] .message-time {
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(17.6% * var(--accent-saturation, 1))) 43.3%);
+}
+
+:root[data-accent][data-theme="light"] .rail-badge {
+  background: #229b5c;
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(59% * var(--accent-saturation, 1))) 92.4%);
+  box-shadow: 0 0 0 2px hsl(calc(222deg + var(--accent-shift, 0deg)) min(100%, calc(48.1% * var(--accent-saturation, 1))) 5.3% / 0.45);
+}
+
+:root[data-accent][data-theme="light"] .creation-studio select {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.14);
+  background: rgba(26, 26, 26, 0.03);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .creation-studio select option {
+  background: hsl(calc(220deg + var(--accent-shift, 0deg)) min(100%, calc(46.2% * var(--accent-saturation, 1))) 89.8%);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .base-book-more {
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(42.6% * var(--accent-saturation, 1))) 80.2%);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+  box-shadow: 0 0 0 2px hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(48% * var(--accent-saturation, 1))) 9.8% / 0.45);
+}
+
+:root[data-accent][data-theme="light"] .emblem-count {
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(42.6% * var(--accent-saturation, 1))) 80.2%);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+  box-shadow: 0 0 0 2px hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(48% * var(--accent-saturation, 1))) 9.8% / 0.45);
+}
+
+:root[data-accent][data-theme="light"] .emblem-lock {
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(42.6% * var(--accent-saturation, 1))) 80.2%);
+  color: #c48900;
+  box-shadow: 0 0 0 2px hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(48% * var(--accent-saturation, 1))) 9.8% / 0.45);
+}
+
+:root[data-accent][data-theme="light"] .skill-open {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.12);
+  background: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.05);
+}
+
+:root[data-accent][data-theme="light"] .task-emblem-badge {
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(42.6% * var(--accent-saturation, 1))) 80.2%);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+  box-shadow: 0 0 0 2px hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(48% * var(--accent-saturation, 1))) 9.8% / 0.45);
+}
+
+:root[data-accent][data-theme="light"] .task-ghost {
+  border: 1.5px dashed hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.35);
+  background: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.06);
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(34.3% * var(--accent-saturation, 1))) 13.7%);
+}
+
+:root[data-accent][data-theme="light"] .grid-tile-added.warn {
+  background: #c48900;
+}
+
+:root[data-accent][data-theme="light"] .grid-tile-added.muted {
+  background: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(16.7% * var(--accent-saturation, 1))) 52%);
+}
+
+:root[data-accent][data-theme="light"] .connector-picks .connector-pick[aria-pressed="true"] {
+  border-color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(34.3% * var(--accent-saturation, 1))) 13.7% / 0.6);
+  background: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.09);
+  box-shadow: 0 0 0 3px hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(34.3% * var(--accent-saturation, 1))) 13.7% / 0.07), 0 8px 22px hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(67.1% * var(--accent-saturation, 1))) 50% / 0.16);
+}
+
+:root[data-accent][data-theme="light"] .agent-studio .list-section-head {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .usage-bar {
+  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.12);
+}
+
+:root[data-accent][data-theme="light"] .usage-bar span {
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 32%);
+}
+
+:root[data-accent][data-theme="light"] .usage-block .usage-bar.warn span,
+:root[data-accent][data-theme="light"] .settings-member-bar.warn span {
+  background: #c48900;
+}
+
+:root[data-accent][data-theme="light"] .usage-block .usage-bar.over span,
+:root[data-accent][data-theme="light"] .settings-member-bar.over span {
+  background: #ac0600;
+}
+
+:root[data-accent][data-theme="light"] .my-usage {
+  background: hsl(calc(219deg + var(--accent-shift, 0deg)) min(100%, calc(51.5% * var(--accent-saturation, 1))) 93.5%);
+}
+
+:root[data-accent][data-theme="light"] .usage-empty {
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(17.6% * var(--accent-saturation, 1))) 43.3%);
+}
+
+:root[data-accent][data-theme="light"] .usage-empty svg {
+  color: #26996c;
+}
+
+:root[data-accent][data-theme="light"] .usage-card {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.1);
+  background: linear-gradient(160deg, hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(76.5% * var(--accent-saturation, 1))) 50% / 0.07), rgba(26, 26, 26, 0.015) 55%), hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(49% * var(--accent-saturation, 1))) 90%);
+}
+
+:root[data-accent][data-theme="light"] .usage-ring-track {
+  stroke: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.1);
+}
+
+:root[data-accent][data-theme="light"] .usage-ring-value {
+  stroke: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(76.5% * var(--accent-saturation, 1))) 50%);
+}
+
+:root[data-accent][data-theme="light"] .usage-ring.warn .usage-ring-value {
+  stroke: #c48900;
+}
+
+:root[data-accent][data-theme="light"] .usage-ring.over .usage-ring-value {
+  stroke: #ac0600;
+}
+
+:root[data-accent][data-theme="light"] .usage-ring-center strong {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .usage-ring-center small {
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(17.6% * var(--accent-saturation, 1))) 43.3%);
+}
+
+:root[data-accent][data-theme="light"] .usage-stat {
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(76.5% * var(--accent-saturation, 1))) 50%);
+}
+
+:root[data-accent][data-theme="light"] .usage-stat strong {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .usage-stat + .usage-stat {
+  color: hsl(calc(247deg + var(--accent-shift, 0deg)) min(100%, calc(69.2% * var(--accent-saturation, 1))) 38.2%);
+}
+
+:root[data-accent][data-theme="light"] .usage-tools {
+  border-top: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.08);
+}
+
+:root[data-accent][data-theme="light"] .usage-tool {
+  background: rgba(26, 26, 26, 0.05);
+  color: #26996c;
+}
+
+:root[data-accent][data-theme="light"] .usage-tool strong {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .usage-curve-line {
+  stroke: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 32%);
+}
+
+:root[data-accent][data-theme="light"] .usage-curve-cursor {
+  stroke: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.3);
+}
+
+:root[data-accent][data-theme="light"] .usage-curve-dot {
+  border: 2px solid hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(49% * var(--accent-saturation, 1))) 90%);
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 32%);
+}
+
+:root[data-accent][data-theme="light"] .usage-curve-axis {
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(16.7% * var(--accent-saturation, 1))) 52%);
+}
+
+:root[data-accent][data-theme="light"] .usage-tip {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.16);
+  background: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(48.1% * var(--accent-saturation, 1))) 89.4%);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.203);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(28.4% * var(--accent-saturation, 1))) 21.4%);
+}
+
+:root[data-accent][data-theme="light"] .usage-tip strong {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .usage-donut-center strong {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .usage-donut-center small {
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(17.6% * var(--accent-saturation, 1))) 43.3%);
+}
+
+:root[data-accent][data-theme="light"] .usage-donut-icon,
+:root[data-accent][data-theme="light"] .usage-legend-icon {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(28.4% * var(--accent-saturation, 1))) 21.4%);
+}
+
+:root[data-accent][data-theme="light"] .usage-legend li.on {
+  background: rgba(26, 26, 26, 0.05);
+}
+
+:root[data-accent][data-theme="light"] .usage-legend-value {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .usage-other {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(28.4% * var(--accent-saturation, 1))) 21.4%);
+}
+
+:root[data-accent][data-theme="light"] .message-cost {
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(17.6% * var(--accent-saturation, 1))) 43.3%);
+}
+
+:root[data-accent][data-theme="light"] .context-ring-button {
+  background: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(52.9% * var(--accent-saturation, 1))) 93.3% / 0.6);
+}
+
+:root[data-accent][data-theme="light"] .context-ring-button:hover {
+  background: rgba(26, 26, 26, 0.08);
+}
+
+:root[data-accent][data-theme="light"] .context-ring-track {
+  stroke: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.16);
+}
+
+:root[data-accent][data-theme="light"] .context-ring-value {
+  stroke: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 32%);
+}
+
+:root[data-accent][data-theme="light"] .context-ring-button.warn .context-ring-value {
+  stroke: #c48900;
+}
+
+:root[data-accent][data-theme="light"] .context-ring-button.full .context-ring-value {
+  stroke: #ac0600;
+}
+
+:root[data-accent][data-theme="light"] .context-ring-detail {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.14);
+  background: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(48.1% * var(--accent-saturation, 1))) 89.4%);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.203);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .context-ring-head small {
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(17.6% * var(--accent-saturation, 1))) 43.3%);
+}
+
+:root[data-accent][data-theme="light"] .context-ring-meter {
+  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.12);
+}
+
+:root[data-accent][data-theme="light"] .context-part-system {
+  background: hsl(calc(254deg + var(--accent-shift, 0deg)) min(100%, calc(35.4% * var(--accent-saturation, 1))) 18.8%);
+}
+
+:root[data-accent][data-theme="light"] .context-part-tools {
+  background: #26996c;
+}
+
+:root[data-accent][data-theme="light"] .context-part-summary {
+  background: #c48900;
+}
+
+:root[data-accent][data-theme="light"] .context-part-messages {
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 32%);
+}
+
+:root[data-accent][data-theme="light"] .context-part-free {
+  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.18);
+}
+
+:root[data-accent][data-theme="light"] .context-ring-parts {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(28.4% * var(--accent-saturation, 1))) 21.4%);
+}
+
+:root[data-accent][data-theme="light"] .context-ring-usage {
+  border-top: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.1);
+}
+
+:root[data-accent][data-theme="light"] .context-ring-usage dt {
+  color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(17.6% * var(--accent-saturation, 1))) 43.3%);
+}
+
+:root[data-accent][data-theme="light"] .context-ring-warning {
+  color: #443521;
+}
+
+:root[data-accent][data-theme="light"] .context-ring-hint {
+  color: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(18.8% * var(--accent-saturation, 1))) 39.6%);
+}
+
+:root[data-accent][data-theme="light"] .context-ring-compact {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.16);
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.1);
+  color: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .list-row-chip.danger {
+  background: rgba(255, 0, 0, 0.12);
+  color: #351a1a;
+}
+
+:root[data-accent][data-theme="light"] .wf-node {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.14);
+  background: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(49.2% * var(--accent-saturation, 1))) 88.4%);
+  color: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.113);
+}
+
+:root[data-accent][data-theme="light"] .wf-node-agent {
+  border-top: 3px solid hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 32% / 0.55);
+}
+
+:root[data-accent][data-theme="light"] .wf-node-tool {
+  border-top: 3px solid rgba(35, 138, 84, 0.55);
+}
+
+:root[data-accent][data-theme="light"] .wf-node.selected {
+  outline: 2px solid hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 35.1%);
+}
+
+:root[data-accent][data-theme="light"] .wf-node.missing {
+  border-color: rgba(156, 0, 0, 0.5);
+}
+
+:root[data-accent][data-theme="light"] .wf-node-icon {
+  background: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.1);
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(34.3% * var(--accent-saturation, 1))) 13.7%);
+}
+
+:root[data-accent][data-theme="light"] .wf-node-tool .wf-node-icon {
+  background: rgba(51, 204, 123, 0.1);
+  color: #238a54;
+}
+
+:root[data-accent][data-theme="light"] .wf-node-kind {
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(21.9% * var(--accent-saturation, 1))) 41.2%);
+}
+
+:root[data-accent][data-theme="light"] .wf-node-instruction {
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(29.3% * var(--accent-saturation, 1))) 26.1%);
+}
+
+:root[data-accent][data-theme="light"] .wf-node-instruction.empty {
+  color: #a86300;
+}
+
+:root[data-accent][data-theme="light"] .wf-node-state {
+  border: 2px solid hsl(calc(219deg + var(--accent-shift, 0deg)) min(100%, calc(51.5% * var(--accent-saturation, 1))) 93.5%);
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(39.7% * var(--accent-saturation, 1))) 77.3%);
+  color: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .wf-node-state.done {
+  background: #94e0c0;
+  color: #112218;
+}
+
+:root[data-accent][data-theme="light"] .wf-node-state.current {
+  background: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(59.1% * var(--accent-saturation, 1))) 65.5%);
+}
+
+:root[data-accent][data-theme="light"] .wf-node-state.waiting {
+  background: #edcd85;
+  color: #241f12;
+}
+
+:root[data-accent][data-theme="light"] .wf-node-state.error {
+  background: #d48282;
+  color: #221111;
+}
+
+:root[data-accent][data-theme="light"] .wf-state-current {
+  box-shadow: 0 0 0 1px hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 35.1% / 0.5), 0 6px 22px hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(76.5% * var(--accent-saturation, 1))) 50% / 0.3);
+}
+
+:root[data-accent][data-theme="light"] .wf-state-waiting {
+  border-color: rgba(255, 178, 0, 0.45);
+}
+
+:root[data-accent][data-theme="light"] .wf-state-error {
+  border-color: rgba(166, 0, 0, 0.5);
+}
+
+:root[data-accent][data-theme="light"] .wf-satellite {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.14);
+  background: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.06);
+  color: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(67.5% * var(--accent-saturation, 1))) 32.5%);
+}
+
+:root[data-accent][data-theme="light"] .wf-trigger {
+  border-color: rgba(255, 178, 0, 0.28);
+  background: rgba(255, 178, 0, 0.07);
+}
+
+:root[data-accent][data-theme="light"] .wf-trigger .wf-node-icon {
+  background: rgba(255, 178, 0, 0.14);
+  color: #c48900;
+}
+
+:root[data-accent][data-theme="light"] .wf-link-line {
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.35);
+}
+
+:root[data-accent][data-theme="light"] .wf-link-line::after {
+  border-left: 7px solid hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 32% / 0.55);
+}
+
+:root[data-accent][data-theme="light"] .wf-link-add {
+  border: 1px solid hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.45);
+  background: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(49.2% * var(--accent-saturation, 1))) 88.4%);
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(34.3% * var(--accent-saturation, 1))) 13.7%);
+}
+
+:root[data-accent][data-theme="light"] .wf-add {
+  border: 1px dashed hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.35);
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.03);
+  color: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(67.5% * var(--accent-saturation, 1))) 32.5%);
+}
+
+:root[data-accent][data-theme="light"] .wf-add:hover {
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.08);
+}
+
+:root[data-accent][data-theme="light"] .workflow-name {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .workflow-name:hover,
+:root[data-accent][data-theme="light"] .workflow-name:focus {
+  border-color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.2);
+  background: rgba(26, 26, 26, 0.03);
+}
+
+:root[data-accent][data-theme="light"] .workflow-action {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.18);
+  background: rgba(26, 26, 26, 0.03);
+  color: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .workflow-action.primary {
+  border-color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 35.1% / 0.5);
+  background: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(60% * var(--accent-saturation, 1))) 58.8%);
+  color: #1a1a1a;
+}
+
+:root[data-accent][data-theme="light"] .workflow-canvas {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.1);
+  background: radial-gradient(hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.1) 1px, transparent 1px) 0 0 / 18px 18px, hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(54.5% * var(--accent-saturation, 1))) 91.4%);
+}
+
+:root[data-accent][data-theme="light"] .workflow-inspector {
+  border: 1px solid hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.25);
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(49% * var(--accent-saturation, 1))) 90%);
+}
+
+:root[data-accent][data-theme="light"] .workflow-field {
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(29.3% * var(--accent-saturation, 1))) 26.1%);
+}
+
+:root[data-accent][data-theme="light"] .workflow-field select {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.16);
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(54.5% * var(--accent-saturation, 1))) 91.4%);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .workflow-field select option {
+  background: hsl(calc(220deg + var(--accent-shift, 0deg)) min(100%, calc(46.2% * var(--accent-saturation, 1))) 89.8%);
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .workflow-runs li.selected {
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.06);
+}
+
+:root[data-accent][data-theme="light"] .workflow-run {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(35.1% * var(--accent-saturation, 1))) 14.5%);
+}
+
+:root[data-accent][data-theme="light"] .workflow-run-steps {
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(21.9% * var(--accent-saturation, 1))) 41.2%);
+}
+
+:root[data-accent][data-theme="light"] .task-preview {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.1);
+  background: radial-gradient(hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.08) 1px, transparent 1px) 0 0 / 14px 14px, hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(54.5% * var(--accent-saturation, 1))) 91.4%);
+}
+
+:root[data-accent][data-theme="light"] .task-hook code {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.14);
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(54.5% * var(--accent-saturation, 1))) 91.4%);
+  color: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .task-hook-example {
+  background: hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(54.5% * var(--accent-saturation, 1))) 91.4%);
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(34.3% * var(--accent-saturation, 1))) 13.7%);
+}
+
+:root[data-accent][data-theme="light"] .wf-glyphs .variant {
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(34.3% * var(--accent-saturation, 1))) 13.7%);
+}
+
+:root[data-accent][data-theme="light"] .wf-step-item {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.1);
+  background: rgba(26, 26, 26, 0.02);
+}
+
+:root[data-accent][data-theme="light"] .wf-step-item.open {
+  border-color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.35);
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.04);
+}
+
+:root[data-accent][data-theme="light"] .wf-step-toggle {
+  color: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .wf-step-number {
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.12);
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(34.3% * var(--accent-saturation, 1))) 13.7%);
+}
+
+:root[data-accent][data-theme="light"] .wf-step-icon {
+  color: #238a54;
+}
+
+:root[data-accent][data-theme="light"] .wf-step-label small {
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(26.3% * var(--accent-saturation, 1))) 35.1%);
+}
+
+:root[data-accent][data-theme="light"] .wf-step-add button {
+  border: 1px dashed hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.35);
+  color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(34.3% * var(--accent-saturation, 1))) 13.7%);
+}
+
+:root[data-accent][data-theme="light"] .wf-step-add button:hover {
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.06);
+}
+
+:root[data-accent][data-theme="light"] .workflow-run-list li.selected {
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.07);
+}
+
+:root[data-accent][data-theme="light"] .workflow-stage {
+  background: radial-gradient(hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.09) 1px, transparent 1px) 0 0 / 20px 20px, hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(54.5% * var(--accent-saturation, 1))) 91.4%);
+}
+
+:root[data-accent][data-theme="light"] .workflow-lane {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.1);
+  background: radial-gradient(hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.07) 1px, transparent 1px) 0 0 / 16px 16px, hsl(calc(218deg + var(--accent-shift, 0deg)) min(100%, calc(51% * var(--accent-saturation, 1))) 90.4%);
+}
+
+:root[data-accent][data-theme="light"] .workflow-lane-head {
+  color: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .workflow-lane-head:hover {
+  background: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.06);
+}
+
+:root[data-accent][data-theme="light"] .workflow-lane-head small {
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(26.3% * var(--accent-saturation, 1))) 35.1%);
+}
+
+:root[data-accent][data-theme="light"] .wf-node.highlight {
+  border-color: #c48900;
+  box-shadow: 0 0 0 2px rgba(196, 137, 0, 0.45), 0 6px 22px rgba(196, 137, 0, 0.2);
+}
+
+:root[data-accent][data-theme="light"] .wf-link-path {
+  stroke: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.42);
+}
+
+:root[data-accent][data-theme="light"] .wf-links marker path {
+  fill: hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 32% / 0.7);
+}
+
+:root[data-accent][data-theme="light"] .connector-features-head strong {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .connector-features-head small {
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(26.3% * var(--accent-saturation, 1))) 35.1%);
+}
+
+:root[data-accent][data-theme="light"] .connector-features-search {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.14);
+  background: rgba(26, 26, 26, 0.03);
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(26.3% * var(--accent-saturation, 1))) 35.1%);
+}
+
+:root[data-accent][data-theme="light"] .connector-features-search input {
+  color: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .connector-features li {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.08);
+  background: rgba(26, 26, 26, 0.02);
+}
+
+:root[data-accent][data-theme="light"] button.connector-feature-row:hover {
+  background: rgba(26, 26, 26, 0.03);
+}
+
+:root[data-accent][data-theme="light"] .connector-feature-icon {
+  background: rgba(51, 204, 123, 0.1);
+  color: #238a54;
+}
+
+:root[data-accent][data-theme="light"] .connector-feature-icon.write {
+  background: rgba(255, 178, 0, 0.1);
+  color: #c48900;
+}
+
+:root[data-accent][data-theme="light"] .connector-feature-text strong {
+  color: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .connector-feature-text small {
+  color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(26.3% * var(--accent-saturation, 1))) 35.1%);
+}
+
 :root[data-accent][data-theme="light"] .studio-icon {
   color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(18.5% * var(--accent-saturation, 1))) 41.4%);
 }
@@ -6620,6 +8276,15 @@ html[data-accent][data-theme="light"] {
 :root[data-accent][data-theme="light"] .welcome-agent-model {
   border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.12);
   color: hsl(calc(217deg + var(--accent-shift, 0deg)) min(100%, calc(18.5% * var(--accent-saturation, 1))) 41.4%);
+}
+
+:root[data-accent][data-theme="light"] .auto-ghost-mark {
+  fill: hsl(calc(212deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+  filter: drop-shadow(0 0 4px hsl(calc(209deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 32.2% / 0.7));
+}
+
+:root[data-accent][data-theme="light"] .auto-ghost-small .auto-ghost-mark {
+  filter: drop-shadow(0 0 2px hsl(calc(209deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 32.2% / 0.8));
 }
 
 :root[data-accent][data-theme="light"] .message-badge {
@@ -6969,11 +8634,6 @@ html[data-accent][data-theme="light"] {
   color: #221113;
 }
 
-:root[data-accent][data-theme="light"] .responder-chip-button:hover,
-:root[data-accent][data-theme="light"] .responder-chip-button[aria-expanded="true"] {
-  background: rgba(26, 26, 26, 0.06);
-}
-
 :root[data-accent][data-theme="light"] .markdown {
   color: hsl(calc(214deg + var(--accent-shift, 0deg)) min(100%, calc(29.8% * var(--accent-saturation, 1))) 18.4%);
 }
@@ -7138,34 +8798,91 @@ html[data-accent][data-theme="light"] {
 
 :root[data-accent][data-theme="light"] .md-artifact {
   border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.12);
-  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.04);
+  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.035);
 }
 
-:root[data-accent][data-theme="light"] .md-artifact-open {
+:root[data-accent][data-theme="light"] .md-artifact:not(.pending):hover {
+  border-color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.3);
+  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.06);
+}
+
+:root[data-accent][data-theme="light"] .md-artifact-icon {
+  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.1);
   color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(34% * var(--accent-saturation, 1))) 19%);
 }
 
-:root[data-accent][data-theme="light"] .md-artifact-open strong {
+:root[data-accent][data-theme="light"] .md-artifact-text strong {
   color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
 }
 
-:root[data-accent][data-theme="light"] .md-artifact-open small {
+:root[data-accent][data-theme="light"] .md-artifact-text small {
   color: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(23.7% * var(--accent-saturation, 1))) 40.6%);
 }
 
-:root[data-accent][data-theme="light"] .md-artifact-open:hover {
-  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.07);
-}
-
 :root[data-accent][data-theme="light"] .md-artifact-code {
-  border-left: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.1);
   color: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(23.7% * var(--accent-saturation, 1))) 40.6%);
 }
 
 :root[data-accent][data-theme="light"] .md-artifact-code:hover,
 :root[data-accent][data-theme="light"] .md-artifact-code[aria-expanded="true"] {
-  background: rgba(26, 26, 26, 0.05);
+  background: rgba(26, 26, 26, 0.06);
   color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .md-artifact-spinner {
+  border: 2px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.2);
+  border-top-color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(34% * var(--accent-saturation, 1))) 19%);
+}
+
+:root[data-accent][data-theme="light"] .md-proto {
+  border: 1px solid hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(73.3% * var(--accent-saturation, 1))) 50% / 0.12);
+  background: radial-gradient(60% 70% at 50% 55%, hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.16), transparent 70%),
+    linear-gradient(160deg, hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.07), hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.015));
+}
+
+:root[data-accent][data-theme="light"] .md-proto:not(.pending):hover {
+  border-color: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.32);
+}
+
+:root[data-accent][data-theme="light"] .md-proto-info strong {
+  color: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+}
+
+:root[data-accent][data-theme="light"] .md-proto-info small {
+  color: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(23.7% * var(--accent-saturation, 1))) 40.6%);
+}
+
+:root[data-accent][data-theme="light"] .md-proto-cta {
+  background: hsl(calc(215deg + var(--accent-shift, 0deg)) min(100%, calc(33.3% * var(--accent-saturation, 1))) 10%);
+  color: hsl(calc(220deg + var(--accent-shift, 0deg)) min(100%, calc(48.8% * var(--accent-saturation, 1))) 91.6%);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.135);
+}
+
+:root[data-accent][data-theme="light"] .md-proto-open:hover .md-proto-cta {
+  background: #1a1a1a;
+}
+
+:root[data-accent][data-theme="light"] .md-proto-cta.waiting {
+  background: hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.12);
+}
+
+:root[data-accent][data-theme="light"] .md-proto-frame,
+:root[data-accent][data-theme="light"] .md-proto-ghost {
+  box-shadow: 1px 1px 0 hsl(calc(222deg + var(--accent-shift, 0deg)) min(100%, calc(12.8% * var(--accent-saturation, 1))) 26.1% / 0.45),
+    2px 2px 0 hsl(calc(223deg + var(--accent-shift, 0deg)) min(100%, calc(14.3% * var(--accent-saturation, 1))) 19.2% / 0.45),
+    3px 3px 0 hsl(calc(225deg + var(--accent-shift, 0deg)) min(100%, calc(15% * var(--accent-saturation, 1))) 15.7% / 0.45),
+    4px 4px 0 hsl(calc(227deg + var(--accent-shift, 0deg)) min(100%, calc(14.8% * var(--accent-saturation, 1))) 12% / 0.45),
+    5px 5px 0 hsl(calc(223deg + var(--accent-shift, 0deg)) min(100%, calc(15.6% * var(--accent-saturation, 1))) 8.8% / 0.45),
+    18px 26px 34px rgba(0, 0, 0, 0.248);
+}
+
+:root[data-accent][data-theme="light"] .md-proto-frame::after {
+  background: linear-gradient(118deg, rgba(26, 26, 26, 0.22) 0%, rgba(26, 26, 26, 0.05) 38%, transparent 38.5%, transparent 100%);
+}
+
+:root[data-accent][data-theme="light"] .md-proto-ghost {
+  border: 3px solid hsl(calc(228deg + var(--accent-shift, 0deg)) min(100%, calc(26.3% * var(--accent-saturation, 1))) 85.1%);
+  background: linear-gradient(110deg, hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.05) 30%, hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.16) 50%, hsl(calc(213deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 50% / 0.05) 70%) 0 0 / 250% 100%;
 }
 
 :root[data-accent][data-theme="light"] .md-link-unverified button {
@@ -7402,6 +9119,15 @@ html[data-accent][data-theme="light"] {
   box-shadow: 0 0 0 2px #ffffff;
 }
 
+:root[data-accent][data-theme="light"] .auto-ghost .auto-ghost-mark {
+  fill: #f4f9ff;
+  filter: drop-shadow(0 0 3px hsl(calc(223deg + var(--accent-shift, 0deg)) min(100%, calc(85.8% * var(--accent-saturation, 1))) 58.4% / 0.45));
+}
+
+:root[data-accent][data-theme="light"] :is(.provider-logo-openai, .provider-logo-anthropic, .provider-logo-groq, .provider-logo-xai, .provider-logo-openrouter, .provider-logo-scaleway, .provider-logo-local, .provider-logo-custom) {
+  filter: none;
+}
+
 @media (max-width: 620px) {
 :root[data-accent][data-theme="dark"] .sidebar {
   box-shadow: 20px 0 60px rgba(0,0,0,.3);
@@ -7447,5 +9173,18 @@ html[data-accent][data-theme="light"] {
 
 :root[data-accent][data-theme="light"] .activity-now {
   color: hsl(calc(216deg + var(--accent-shift, 0deg)) min(100%, calc(36% * var(--accent-saturation, 1))) 14.7%);
+}
+}
+
+@media (max-width: 640px) {
+:root[data-accent][data-theme="dark"] .wf-flow:not(.compact):not(.fit) .wf-link-line::after {
+  border-top: 7px solid hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 78% / 0.55);
+  border-right: 5px solid transparent;
+  border-bottom: 0;
+  border-left: 5px solid transparent;
+}
+
+:root[data-accent][data-theme="light"] .wf-flow:not(.compact):not(.fit) .wf-link-line::after {
+  border-top: 7px solid hsl(calc(211deg + var(--accent-shift, 0deg)) min(100%, calc(100% * var(--accent-saturation, 1))) 32% / 0.55);
 }
 }

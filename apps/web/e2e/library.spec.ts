@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { fakeAgent, mockApi } from './mock-api'
+import { fakeAgent, menuAction, mockApi } from './mock-api'
 
 // Parcours : la bibliothèque de connaissances. Créer une base, ranger des
 // documents en dossiers, la rattacher à un agent ; une base partagée en
@@ -34,17 +34,24 @@ test('créer une base, un dossier, y déposer un document, le ranger ailleurs ; 
   expect(api.kbCalls.some((call) => call.startsWith('file:cdi.txt:') && !call.endsWith(':root'))).toBe(true)
 
   // Ranger le document à la racine : il quitte le dossier.
-  await page.locator('.list-row-wrap', { hasText: 'cdi.txt' }).hover()
-  await page.getByRole('button', { name: 'Déplacer cdi.txt' }).click()
+  await menuAction(page, 'cdi.txt', 'Déplacer')
   await page.getByRole('combobox', { name: 'Déplacer vers' }).selectOption({ label: 'Politiques RH (racine)' })
   await expect(page.getByRole('button', { name: 'Ouvrir cdi.txt' })).toHaveCount(0)
   expect(api.kbCalls).toContain('move:cdi.txt:root')
   await page.getByRole('navigation', { name: 'Emplacement' }).getByRole('button', { name: 'Politiques RH' }).click()
   await expect(page.getByRole('button', { name: 'Ouvrir cdi.txt' })).toBeVisible()
 
-  // Retour à la liste : la base y figure avec son nombre de documents.
+  // Recherche dans toute la base : le document est trouvé depuis la racine.
+  await page.getByRole('textbox', { name: 'Rechercher un document' }).fill('cdi')
+  await expect(page.getByRole('button', { name: 'Ouvrir cdi.txt' })).toBeVisible()
+  await page.getByRole('textbox', { name: 'Rechercher un document' }).fill('zzz')
+  await expect(page.getByRole('button', { name: 'Ouvrir cdi.txt' })).toHaveCount(0)
+
+  // Retour à la grille : la tuile (nom seul) donne le nombre de documents au survol.
   await page.getByRole('button', { name: 'Bases de connaissances' }).click()
-  await expect(page.locator('.list-row-wrap', { hasText: 'Politiques RH' })).toContainText('1 document')
+  const tile = page.locator('.grid-tile-wrap', { hasText: 'Politiques RH' })
+  await expect(tile).not.toContainText('document')
+  await expect(tile.locator('.grid-tile')).toHaveAttribute('title', /1 document/)
 })
 
 test('rattacher des bases à un agent ; une base en lecture seule n’est pas proposée ; ouvrir depuis l’agent', async ({ page }) => {
@@ -58,9 +65,8 @@ test('rattacher des bases à un agent ; une base en lecture seule n’est pas pr
   })
   await page.goto('/')
   await openSpace(page, 'Agents')
-  // Mes agents en grille : les actions apparaissent au survol de la tuile.
-  await page.getByRole('region', { name: 'Mes agents' }).locator('.grid-tile-wrap', { hasText: 'Assistant RH' }).hover()
-  await page.getByRole('button', { name: /Modifier Assistant RH/ }).click()
+  // Mes agents en grille : « ⋯ » de la tuile › Modifier.
+  await menuAction(page.getByRole('region', { name: 'Mes agents' }), 'Assistant RH', 'Modifier')
 
   const section = page.getByRole('region', { name: 'Bases de connaissances' })
   await expect(section).toContainText('Aucune base')
@@ -77,13 +83,35 @@ test('rattacher des bases à un agent ; une base en lecture seule n’est pas pr
   await expect(page.locator('.project-view-head strong')).toHaveText('Politiques RH')
 })
 
+test('modifier une base : le formulaire de création pré-rempli (nom, confidentialité, partage), enregistré d’un clic', async ({ page }) => {
+  const api = await mockApi(page, { knowledgeBases: [{ id: 'kb-rh', name: 'Politiques RH' }] })
+  await page.goto('/')
+  await openSpace(page, 'Connaissances')
+  await menuAction(page.getByRole('region', { name: 'Mes bases' }), 'Politiques RH', 'Modifier')
+  const form = page.getByRole('form', { name: 'Modifier la base' })
+  await expect(form.getByRole('textbox', { name: 'Nom de la base' })).toHaveValue('Politiques RH')
+  // Propriétaire : le partage est dans le formulaire, comme pour un agent.
+  await expect(form.getByRole('region', { name: 'Accès à Politiques RH' })).toBeVisible()
+  await form.getByRole('textbox', { name: 'Nom de la base' }).fill('Politiques RH 2027')
+  await form.getByRole('switch', { name: /Confidentiel/ }).click()
+  await form.getByRole('button', { name: 'Enregistrer', exact: true }).click()
+  await expect(form).toHaveCount(0)
+  expect(api.kbCalls.filter((call) => call.startsWith('update:'))).toEqual(['update:{"name":"Politiques RH 2027","confidential":true}'])
+  await expect(page.getByRole('region', { name: 'Mes bases' })).toContainText('Politiques RH 2027')
+
+  // Depuis la base ouverte : « ⋯ » en haut à droite › Modifier, le même formulaire.
+  await page.getByRole('button', { name: 'Politiques RH 2027', exact: true }).click()
+  await menuAction(page.locator('.project-view-head'), 'Politiques RH 2027', 'Modifier')
+  await expect(page.getByRole('form', { name: 'Modifier la base' })).toBeVisible()
+})
+
 test('base partagée en lecture : consultable, sans actions de modification', async ({ page }) => {
   await mockApi(page, { knowledgeBases: [{ id: 'kb-lu', name: 'Procédures DSI', access: 'view', mine: false }] })
   await page.goto('/')
   await openSpace(page, 'Connaissances')
   await expect(page.getByRole('region', { name: 'Partagées avec moi' })).toContainText('Procédures DSI')
-  await page.getByRole('button', { name: 'Procédures DSI' }).click()
+  await page.getByRole('button', { name: 'Procédures DSI', exact: true }).click()
   await expect(page.getByText('Tu consultes cette base')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Nouveau dossier' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Supprimer la base' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: "Plus d'actions : Procédures DSI" })).toHaveCount(0)
 })

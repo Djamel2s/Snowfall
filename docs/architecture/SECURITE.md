@@ -137,6 +137,7 @@ flowchart LR
 | Services d'analyse | sandbox, ocr, decision : `network_mode: none`, **gVisor** (`runsc`, exigé : le serveur refuse de démarrer sans), limites CPU/mémoire/processus, socket Unix réservé à un groupe | `compose.prod.yaml`, `apps/sandbox`, `apps/ocr`, `apps/decision` |
 | Antivirus | Chaque fichier déposé (pièce jointe, base, compétence) analysé par ClamAV avant usage | `security/antivirus.ts` |
 | Images épinglées | Toutes les images par empreinte `@sha256:` ; dépendances npm épinglées, ≥ 14 jours, `npm audit` en CI, SBOM CycloneDX | `compose*.yaml`, `.github/workflows/ci.yml` |
+| TLS interne | Autorité interne ; TLS 1.3 seulement entre nginx, API, base, réplique, ClamAV, SearXNG, TEI, Keycloak, Prometheus ; base en `hostssl` seulement ; mandataires TLS devant les services qui n'en ont pas | `scripts/internal-tls.sh`, `infra/tls-proxy`, `infra/postgres/pg_hba.conf` |
 
 ## 6. Sécurité propre à l'IA
 
@@ -149,9 +150,10 @@ flowchart LR
 | Actions non voulues | Outils « écriture » (MCP, enregistrer dans une base) : **validation humaine** obligatoire, run en pause | `agent/catalog.ts`, `server.ts` |
 | Outil MCP modifié après approbation | Empreinte (nom, description, schéma) : changement → outil bloqué | `mcp/client.ts` (`toolFingerprint`) |
 | Exfiltration par le code d'un agent | Sandbox sans réseau, gVisor, dossier neuf, tout tué à la fin | `agent/code-tool.ts`, `apps/sandbox` |
+| Mode code : le programme enchaîne des outils | Canal propre à l'exécution (tubes, aucun réseau), liste d'outils fixée par l'API (lecture seule), chaque appel revalidé et exécuté par l'API avec quotas et garde ; règle de deux appel par appel (rien ne sort d'un programme exposé) ; 20 appels, 180 s | `agent/code-mode-tool.ts`, `apps/sandbox/server.py`, `snowfall_tools.py` |
 | Chiffres inventés dans un document généré | Contrôle de fidélité (nombres absents des sources signalés à l'humain) | `agent/fidelity.ts` |
 | Exfiltration par un contenu piégé (« règle de deux ») | Un agent qui a lu un contenu non fiable ET des données internes doit obtenir l'accord humain pour chaque appel sortant (web, MCP), avec ce qui va sortir exactement | `agent/exposure.ts` |
-| Coûts | Quotas par fournisseur, budgets mensuels (organisation, membre), quotas d'outils | `workspace/settings.ts` |
+| Coûts | Quotas par fournisseur, budgets mensuels (organisation, membre par défaut, budget propre d'une personne fixé par un administrateur), quotas d'outils ; consommation visible de chacun (barre sous le profil, coût de chaque réponse) | `workspace/settings.ts`, `member_budgets` |
 | Clés des modèles | Trois niveaux (personnelle, organisation, plateforme), clés personnelles désactivées par défaut, caches rangés par empreinte | `llm/keys.ts`, `llm/registry.ts` |
 
 ## 7. Traçabilité, supervision, résilience
@@ -159,10 +161,12 @@ flowchart LR
 | Mesure | Détail | Où |
 |---|---|---|
 | Journal d'audit | Table `audit_events` en **ajout seul** : le rôle applicatif n'a que `INSERT`, des déclencheurs interdisent UPDATE, DELETE, TRUNCATE. Jamais de contenu ni de secret dans les détails | `audit/audit.ts`, migration `security_enforcement` |
+| Chaîne d'intégrité | La base numérote et chaîne chaque événement (SHA-256 de l'événement et de l'empreinte du précédent) ; vérification `npm run audit:verify` et chaque nuit, empreinte de tête conservée hors de la base | `audit/chain.ts`, migration `audit_chain` |
 | SIEM | Copie JSON sur la sortie standard et/ou webhook HTTPS (JSON ou Splunk HEC), file bornée ; la base reste la référence | `audit/audit.ts` |
 | Supervision | Prometheus (métriques de l'API protégées par jeton), Alertmanager, Loki + Alloy (journaux), Grafana, postgres-exporter | `infra/monitoring` |
 | Traces IA | Langfuse auto-hébergé (facultatif) | `infra/langfuse` |
 | Sauvegardes | Quotidiennes, chiffrées (age) pour une clé hors site et une clé de test, 35 jours, copie hors site ; restauration testée chaque mois sans réseau | `infra/backup` |
+| Reprise | Journaux chiffrés à la source, copiés hors site toutes les 5 min (restauration à la minute près) ; réplique en lecture seule ; instantané quotidien du KMS ; exercice complet en CI | `infra/postgres`, `scripts/dr-drill.sh` |
 | Rétention | Durées de conservation par organisation (`organization_retention`) ; journal d'audit purgé au-delà de `AUDIT_RETENTION_DAYS` (365 jours par défaut, 90 au minimum, imposé aussi par un déclencheur), par le seul rôle de migration, avec archive JSONL possible | `scripts/audit-purge.ts` |
 | Réponse aux incidents | Procédures | [../operations/INCIDENT_RESPONSE.md](../operations/INCIDENT_RESPONSE.md) |
 
@@ -186,3 +190,5 @@ flowchart LR
 | Les embeddings des bases utilisent les clés de la plateforme, pas celles saisies dans l'interface | Coût porté par la plateforme | Documenté (RUNBOOK §49) |
 | Recherche en mémoire après déchiffrement | Mémoire de l'API proportionnelle à la base interrogée | Bornes : 200 sources et 50 000 passages par base (`knowledge/store.ts`) |
 | Détection d'injection et de données sensibles par règles | Faux négatifs possibles | Défense structurelle d'abord ; jeux de mesure tenus à part |
+| Réécriture COMPLÈTE du journal d'audit par un superutilisateur de la base | La chaîne recalculée paraît intacte | Comparer à l'empreinte de tête conservée hors de la base (Loki, SIEM) |
+| Une instance de l'API : environ 15 questions/s | Au-delà, l'attente s'allonge | Plusieurs instances (RUNBOOK § 55) |

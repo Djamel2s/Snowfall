@@ -79,7 +79,7 @@ const microsoft = (id: string, name: string, server: string, description: string
   license: "Microsoft Agent 365 (licence Microsoft 365 Copilot selon Microsoft)",
   source: "vendor",
   docs: microsoftDocs,
-  icon: null,
+  icon: "microsoft",
   color,
 });
 
@@ -110,7 +110,7 @@ export const CONNECTOR_CATALOG: CatalogConnector[] = [
     auth: "none",
     source: "vendor",
     docs: microsoftDocs,
-    icon: null,
+    icon: "microsoft",
     color: "#737373",
   },
 
@@ -228,7 +228,7 @@ export const CONNECTOR_CATALOG: CatalogConnector[] = [
   { id: "stack-overflow", name: "Stack Overflow", category: "development", description: "Questions et réponses Stack Overflow.", url: "https://mcp.stackoverflow.com", auth: "oauth", source: "directory", icon: "stackoverflow", color: "#F58025" },
   { id: "hugging-face", name: "Hugging Face", category: "development", description: "Modèles, jeux de données et Spaces.", url: "https://huggingface.co/mcp", auth: "none", source: "directory", icon: "huggingface", color: "#FFD21E" },
   { id: "deepwiki", name: "DeepWiki", category: "development", description: "Documentation des dépôts publics.", url: "https://mcp.deepwiki.com/mcp", auth: "none", source: "directory", icon: null, color: "#2563EB" },
-  { id: "aws-knowledge", name: "AWS Knowledge", category: "development", description: "Documentation AWS, à jour.", url: "https://knowledge-mcp.global.api.aws", auth: "none", source: "directory", icon: null, color: "#232F3E" },
+  { id: "aws-knowledge", name: "AWS Knowledge", category: "development", description: "Documentation AWS, à jour.", url: "https://knowledge-mcp.global.api.aws", auth: "none", source: "directory", icon: "aws", color: "#232F3E" },
 
   // ---- CRM et support ----
   {
@@ -252,7 +252,7 @@ export const CONNECTOR_CATALOG: CatalogConnector[] = [
   { id: "ramp", name: "Ramp", category: "finance", description: "Dépenses et cartes Ramp.", url: "https://ramp-mcp-remote.ramp.com/mcp", auth: "oauth", source: "directory", icon: null, color: "#1A1A1A" },
 
   // ---- Recherche et données ----
-  { id: "exa", name: "Exa", category: "search", description: "Recherche web pour agents.", url: "https://mcp.exa.ai/mcp", auth: "none", source: "directory", icon: null, color: "#1F40ED" },
+  { id: "exa", name: "Exa", category: "search", description: "Recherche web pour agents.", url: "https://mcp.exa.ai/mcp", auth: "none", source: "directory", icon: "exa", color: "#1F40ED" },
   { id: "wolfram", name: "Wolfram", category: "search", description: "Calcul et données Wolfram|Alpha.", url: "https://agenttools.wolfram.com/mcp", auth: "none", source: "directory", icon: "wolfram", color: "#DD1100" },
 
   // ---- Automatisation ----

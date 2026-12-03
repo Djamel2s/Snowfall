@@ -1,19 +1,34 @@
 import { CONNECTOR_CATALOG } from '../../api/src/mcp/catalog'
 import { AGENT_TEMPLATES } from '../../api/src/templates/catalog'
-import type { Page, Route } from '@playwright/test'
+import type { Locator, Page, Route } from '@playwright/test'
 
 // Faux backend pour les tests d'écran : chaque appel /api/… reçoit une réponse
 // fictive cohérente. Toute route inconnue répond 404 et est notée : un test
 // peut ainsi vérifier qu'aucun appel imprévu n'a eu lieu.
 
+const CORE_KEY_PROVIDERS = ['mistral', 'openai', 'anthropic', 'google']
+const PRESETS = ['groq', 'deepseek', 'xai', 'openrouter', 'together', 'fireworks', 'cerebras', 'deepinfra', 'huggingface', 'sambanova', 'moonshot', 'scaleway']
+
 export type MockOptions = {
+  /** Fournisseurs préréglés (Groq, DeepSeek…) ouverts par l'organisation (fermés d'office). */
+  allowedPresets?: string[]
   role?: 'owner' | 'admin' | 'member' | 'reader'
   /** Outils installés sur la plateforme (le reste est « non installé »). */
   platformTools?: string[]
-  /** Réponse de l'assistant au prochain message (texte Markdown). */
-  answer?: string
+  /** Réponse de l'assistant au prochain message (texte Markdown), ou selon le message envoyé. */
+  answer?: string | ((content: string) => string)
+  /** Outils de la réponse et leur coût (gardés avec elle, comme le serveur). */
+  answerTools?: { calls: Record<string, number>; euros: number }
+  /** Composants de maquette de l'organisation (bibliothèque). */
+  designComponents?: { id: string; name: string; html: string; mine: boolean; canDelete: boolean; createdAt: string }[]
   /** Agents de l'organisation. */
   agents?: unknown[]
+  /** Workflows déjà enregistrés. */
+  workflows?: { id: string; name: string; definition: { steps: unknown[] } }[]
+  /** Exécutions de workflow déjà faites (les plus récentes d'abord). */
+  workflowRuns?: Record<string, unknown>[]
+  /** Choix automatique (« ? ») : proposition du serveur pour un message (null : garder l'actuel). */
+  pick?: (content: string) => { kind: 'agent'; agentId: string } | { kind: 'model'; selection: { provider: string; model: string } } | null
   /** Conversation existante à deux versions : branche affichée, et celle obtenue en changeant de version. */
   branches?: { title: string; shown: unknown[]; other: unknown[] }
   /**
@@ -28,6 +43,8 @@ export type MockOptions = {
   orgTools?: string[]
   /** Un serveur MCP en mode OAuth (connexion personnelle). */
   mcpOAuth?: boolean
+  /** Connecteurs déjà ajoutés (sinon : aucun, ou celui de mcpOAuth). */
+  mcpServers?: { id: string; name: string; status: string; auth: string; kind: string; url: string; tools: { name: string; title: string | null; description?: string; access: string }[] }[]
   /** Donnée sensible dans le message : bascule en local, ou refus (aucun modèle local). */
   sensitive?: 'local' | 'blocked'
   /** Thème des préférences (défaut : sombre). */
@@ -56,6 +73,12 @@ export type MockOptions = {
   personalKeys?: string[]
   /** Fournisseurs personnalisés déjà ajoutés par un administrateur. */
   customProviders?: { id: string; name: string; baseUrl: string; hint: string | null }[]
+  /** Ma consommation du mois (jauge) : dépensé, budget (null : illimité), fixé pour moi. */
+  usage?: { spent: number; budget: number | null; custom?: boolean }
+  /** « Ma consommation » juste après la migration : ni tarifs, ni budget, ni détail au jour près. */
+  usageFresh?: boolean
+  /** Contexte des conversations (cercle près du bouton d'envoi). */
+  context?: { tokens: number; summarized?: number; forgotten?: number }
 }
 
 const DOC_SOURCE = { n: 1, sourceId: 'doc-1', name: 'Politique de déplacements.pdf', url: null, base: 'agent', section: 'Hôtels', page: 4, excerpt: 'Le plafond de nuit d’hôtel est de 120 € à Paris et 90 € en région, petit-déjeuner compris.' }
@@ -86,6 +109,22 @@ data: ${JSON.stringify(data)}
 `).join('')
 
 /** Agent fictif (profil complet, comme le renvoie l'API). */
+/**
+ * Menu « ⋯ » d'une ligne, d'une tuile ou d'une fiche : l'ouvre (par le nom de
+ * l'élément) et choisit une action. Une suppression demande un second clic
+ * (« Confirmer ») : confirm le fait.
+ */
+export async function menuAction(scope: Page | Locator, name: string, action: string | RegExp, options: { confirm?: boolean } = {}) {
+  await scope.getByRole('button', { name: `Plus d'actions : ${name}`, exact: true }).click()
+  // Le menu s'ouvre au premier plan, rendu au niveau de la page (hors du panneau).
+  const page = 'page' in scope ? scope.page() : scope
+  const menu = page.getByRole('menu', { name: `Plus d'actions : ${name}`, exact: true })
+  // Nom exact : « Retirer » ne doit pas choisir « Retirer la photo ».
+  const exact = typeof action === 'string'
+  await menu.getByRole('menuitem', { name: action, exact }).or(menu.getByRole('menuitemcheckbox', { name: action, exact })).first().click()
+  if (options.confirm) await menu.getByRole('menuitem', { name: 'Confirmer' }).click()
+}
+
 export function fakeAgent(name: string, options: { mine?: boolean; tools?: string[]; color?: string; provider?: string; model?: string } = {}) {
   return {
     id: `agent-${name.toLowerCase().replace(/[^a-z]/g, '')}`,
@@ -122,16 +161,32 @@ export async function mockApi(page: Page, options: MockOptions = {}) {
   const decisionModels: { id: string; version: number; status: string; deployable: boolean; metrics: unknown; createdAt: string }[] = []
   const decisionCalls: string[] = []
   const schedules: Record<string, unknown>[] = []
+  // Workflows : enregistrés, lancés (une exécution par lancement), modèles du catalogue.
+  const workflows: { id: string; name: string; definition: { steps: unknown[] }; createdAt?: string; updatedAt?: string }[] = structuredClone(options.workflows ?? [])
+  const workflowSaves: { method: string; body: Record<string, unknown> }[] = []
+  const workflowRuns: Record<string, unknown>[] = structuredClone(options.workflowRuns ?? [])
+  const workflowTemplates = [
+    { id: 'contrat-recu', name: 'Contrat reçu', description: 'Quand un contrat arrive : ses clauses à risque, puis un courriel de réponse.', trigger: 'knowledge', steps: [{ kind: 'agent', template: 'juriste-contrats', instruction: 'Analyse le contrat.' }, { kind: 'agent', template: 'redacteur', instruction: 'Rédige le courriel.' }] },
+  ]
   const scheduleRuns: string[] = []
   const savedPreferences: { theme?: string; instructions?: string }[] = []
   const conversationPatches: Record<string, unknown>[] = []
+  const pickCalls: string[] = []
   const continueCalls: string[] = []
   const forks: { from: string; to: string }[] = []
   const skills: { id: string; name: string; description: string; instructions: string; confidential: boolean; version: number; mine: boolean; canEdit: boolean; shared: boolean; files: { id: string; name: string; mediaType: string; size: number; createdAt: string; hasOriginal?: boolean }[]; updatedAt: string }[] = []
   const agentSaves: Record<string, unknown>[] = []
   const catalogAdds: Record<string, unknown>[] = []
   const emptyJsonBodies: string[] = []
+  // Consommation et budgets : lectures de la jauge, budgets propres fixés par un administrateur.
+  const usageReads = { count: 0 }
+  const memberBudgets = new Map<string, number | null>()
+  const budgetCalls: { userId: string; budget: number | null | 'default' }[] = []
+  // Contexte des conversations : résumé fait par « Compacter ».
+  const compactCalls: string[] = []
+  const compacted = new Set<string>()
   const library = [...(options.files ?? [])]
+  const designComponents = [...(options.designComponents ?? [])]
   const copies: string[] = []
   const regenerateCalls: { model?: { provider: string; model: string } }[] = []
   const branchCalls: string[] = []
@@ -147,6 +202,9 @@ export async function mockApi(page: Page, options: MockOptions = {}) {
   const access = new Map<string, unknown[]>()
   // Bibliothèque de connaissances : bases, dossiers, documents, rattachements.
   type MockBase = { id: string; name: string | null; confidential: boolean; access: 'owner' | 'edit' | 'view'; mine: boolean; icon?: string | null }
+  // Projets créés pendant le parcours (création, photo).
+  const projects: { id: string; name: string; icon: string | null; conversationCount: number; createdAt: string; updatedAt: string }[] = []
+  const projectCalls: string[] = []
   const kbBases: MockBase[] = (options.knowledgeBases ?? []).map((base) => ({ confidential: false, access: 'owner' as const, mine: true, ...base }))
   const kbFolders: { id: string; baseId: string; parentId: string | null; name: string; createdAt: string }[] = []
   const kbSources: { id: string; baseId: string; folderId: string | null; kind: 'file' | 'link'; status: 'ready'; errorCode: null; name: string; url: string | null; mediaType: string | null; size: number; chunkCount: number; embeddingModel: null; createdAt: string; updatedAt: string }[] = []
@@ -193,8 +251,8 @@ export async function mockApi(page: Page, options: MockOptions = {}) {
   const apiKeyCreates: { kind?: 'api' | 'scim'; name: string; agentIds?: string[]; expiresInDays: number }[] = []
   const audioCalls: { type: string; size: number }[] = []
   const speechCalls: string[] = []
-  type MockServer = { id: string; name: string; status: string; auth: string; kind: string; url: string; hasToken?: boolean; catalogId?: string; tools: { name: string; title: string | null; access: string }[]; icon?: string | null }
-  const mcpServers: MockServer[] = options.mcpOAuth
+  type MockServer = { id: string; name: string; status: string; auth: string; kind: string; url: string; hasToken?: boolean; catalogId?: string; tools: { name: string; title: string | null; description?: string; access: string }[]; icon?: string | null }
+  const mcpServers: MockServer[] = options.mcpServers ? structuredClone(options.mcpServers) : options.mcpOAuth
     ? [{ id: 'mcp-1', name: 'Jira', status: 'approved', auth: 'oauth', kind: 'mcp', url: 'https://mcp.atlassian.com/v2/mcp', catalogId: 'atlassian', tools: [{ name: 'search_issues', title: null, access: 'read' }] }]
     : []
   const createdConnectors: unknown[] = []
@@ -204,14 +262,15 @@ export async function mockApi(page: Page, options: MockOptions = {}) {
   let personalKeyProviders = [...(options.personalKeys ?? [])]
   const keyCalls: string[] = []
   // Fournisseurs personnalisés (serveurs compatibles OpenAI) : adresse et indice pour un administrateur.
-  const customProviders: { id: string; name: string; baseUrl: string; hint: string | null }[] = [...(options.customProviders ?? [])]
+  const customProviders: { id: string; name: string; kind?: 'custom' | 'local'; baseUrl: string; hint: string | null; icon?: string | null }[] = [...(options.customProviders ?? [])]
   const providerCalls: string[] = []
   const previewCalls: string[] = []
   const isAdmin = () => role === 'admin' || role === 'owner'
   const keyStatus = () => ({
-    custom: customProviders.map((item) => ({ id: item.id, name: item.name, allowed: true, models: 2, ...(isAdmin() ? { baseUrl: item.baseUrl, hint: item.hint } : {}) })),
-    providers: ['mistral', 'openai', 'anthropic', 'google'].map((provider) => {
-      const allowed = ['mistral', 'openai', 'anthropic', 'google'].includes(provider)
+    custom: customProviders.map((item) => ({ id: item.id, name: item.name, kind: item.kind ?? 'custom', icon: item.icon ?? null, allowed: true, models: 2, ...(isAdmin() ? { baseUrl: item.baseUrl, hint: item.hint } : {}) })),
+    providers: [...CORE_KEY_PROVIDERS, ...PRESETS].map((provider) => {
+      // Comme l'API : les préréglés sont fermés d'office, sauf ceux ouverts par l'organisation.
+      const allowed = CORE_KEY_PROVIDERS.includes(provider) || (options.allowedPresets ?? []).includes(provider)
       const personalAllowed = personalKeyProviders.includes(provider)
       const personal = modelKeys.personal.get(provider)
       const organization = modelKeys.organization.get(provider)
@@ -425,7 +484,21 @@ export async function mockApi(page: Page, options: MockOptions = {}) {
     }
     // Comme l'API : une conversation sans message n'est pas dans l'historique.
     if (key === 'GET /conversations') return json(route, { conversations: conversations.filter((item) => !unwritten.has(item.id)) })
-    if (key === 'GET /projects') return json(route, { projects: [] })
+    if (key === 'GET /projects') return json(route, { projects })
+    if (key === 'POST /projects') {
+      const project = { id: id(), name: (request.postDataJSON() as { name: string }).name, icon: null as string | null, conversationCount: 0, createdAt: now, updatedAt: now }
+      projects.unshift(project)
+      projectCalls.push(`create:${project.name}`)
+      return json(route, { project }, 201)
+    }
+    const projectIcon = /^\/projects\/([^/]+)\/icon$/.exec(path)
+    if (projectIcon && method === 'PUT') {
+      const project = projects.find((item) => item.id === projectIcon[1])
+      if (!project) return json(route, { error: 'Not found' }, 404)
+      project.icon = (request.postDataJSON() as { icon: string | null }).icon
+      projectCalls.push(`icon:${project.name}:${project.icon ? 'photo' : 'none'}`)
+      return json(route, { project })
+    }
     if (key === 'GET /agents') return json(route, { agents: [...(options.agents ?? []), ...installedAgents] })
     // Catalogue d'agents : le vrai (textes de l'API), installé comme un agent ordinaire.
     if (key === 'GET /agent-templates') {
@@ -451,16 +524,74 @@ export async function mockApi(page: Page, options: MockOptions = {}) {
     if (method === 'GET' && /^\/agents\/[^/]+\/knowledge$/.test(path)) {
       return json(route, { knowledge: { id: null, confidential: false, canManage: true, embeddingModel: null, linksEnabled: false, sources: [] } })
     }
+    if (key === 'GET /workflows') return json(route, { workflows })
+    if (key === 'GET /workflow-templates') return json(route, { templates: workflowTemplates })
+    if (key === 'GET /me/workflow-runs') return json(route, { runs: workflowRuns })
+    if (method === 'POST' && /^\/workflow-templates\/[^/]+\/install$/.test(path)) {
+      const template = workflowTemplates.find((item) => path.includes(item.id))
+      if (!template) return json(route, { error: 'Not found' }, 404)
+      templateInstalls.push(`workflow:${template.id}`)
+      // Comme le serveur : ses agents installés, puis le workflow créé avec eux.
+      const steps = template.steps.map((step) => {
+        const agent = { ...fakeAgent(step.template === 'redacteur' ? 'Rédacteur' : 'Juriste', { mine: true, tools: ['search_knowledge'] }), id: id() }
+        installedAgents.push(agent)
+        return { kind: 'agent', agentId: agent.id, instruction: step.instruction }
+      })
+      const workflow = { id: id(), name: template.name, definition: { steps }, createdAt: now, updatedAt: now }
+      workflows.unshift(workflow)
+      return json(route, { workflow, trigger: template.trigger }, 201)
+    }
+    if (key === 'POST /workflows') {
+      const body = request.postDataJSON() as { name: string; definition: { steps: unknown[] } }
+      workflowSaves.push({ method, body })
+      const workflow = { id: id(), ...body, createdAt: now, updatedAt: now }
+      workflows.unshift(workflow)
+      return json(route, { workflow }, 201)
+    }
+    const workflowPath = /^\/workflows\/([^/]+)(\/run|\/runs)?$/.exec(path)
+    if (workflowPath && method === 'PUT') {
+      const body = request.postDataJSON() as { name: string; definition: { steps: unknown[] } }
+      workflowSaves.push({ method, body })
+      const workflow = workflows.find((item) => item.id === workflowPath[1])
+      if (!workflow) return json(route, { error: 'Not found' }, 404)
+      Object.assign(workflow, body, { updatedAt: now })
+      return json(route, { workflow })
+    }
+    if (workflowPath && method === 'DELETE') {
+      workflows.splice(workflows.findIndex((item) => item.id === workflowPath[1]), 1)
+      return route.fulfill({ status: 204 })
+    }
+    if (workflowPath && method === 'POST' && workflowPath[2] === '/run') {
+      const workflow = workflows.find((item) => item.id === workflowPath[1])
+      if (!workflow) return json(route, { error: 'Not found' }, 404)
+      // Lancé : la première étape attend un accord (on voit l'état sur le schéma).
+      const run = { id: id(), workflowId: workflow.id, conversationId: id(), scheduleId: null, step: 0, steps: workflow.definition.steps.length, status: 'waiting', error: null, createdAt: now, updatedAt: now }
+      workflowRuns.unshift(run)
+      return json(route, { run }, 202)
+    }
+    if (workflowPath && method === 'GET' && workflowPath[2] === '/runs') return json(route, { runs: workflowRuns.filter((run) => run.workflowId === workflowPath[1]) })
+    const stopPath = /^\/workflow-runs\/([^/]+)\/stop$/.exec(path)
+    if (stopPath && method === 'POST') {
+      const run = workflowRuns.find((item) => item.id === stopPath[1])
+      if (!run) return json(route, { error: 'Not found' }, 404)
+      run.status = 'stopped'
+      return json(route, { run })
+    }
     if (key === 'GET /me/schedules') return json(route, { schedules })
     if (key === 'POST /me/schedules') {
       const body = request.postDataJSON() as Record<string, unknown>
-      const schedule = { ...body, id: id(), conversationId: id(), rule: body.kind === 'schedule' ? { cadence: body.cadence, hour: body.hour, ...(body.weekday !== undefined ? { weekday: body.weekday } : {}) } : null, enabled: true, nextRunAt: body.kind === 'schedule' ? '2026-10-26T08:00:00.000Z' : null, lastRunAt: null, lastStatus: null }
+      // Comme le serveur : une tâche de workflow n'a pas de conversation propre ; une adresse pour « webhook ».
+      const hook = body.kind === 'webhook' ? { url: `http://localhost:5173/api/hooks/${'h'.repeat(43)}` } : undefined
+      const schedule = { agentId: null, workflowId: null, ...body, id: id(), conversationId: body.workflowId ? null : id(), rule: body.kind === 'schedule' ? { cadence: body.cadence, hour: body.hour, ...(body.weekday !== undefined ? { weekday: body.weekday } : {}) } : null, enabled: true, nextRunAt: body.kind === 'schedule' ? '2026-10-26T08:00:00.000Z' : null, lastRunAt: null, lastStatus: null }
       schedules.push(schedule)
-      return json(route, { schedule }, 201)
+      return json(route, { schedule, ...(hook ? { hook } : {}) }, 201)
     }
     const schedulePath = /^\/me\/schedules\/([^/]+)(\/run)?$/.exec(path)
     if (schedulePath && method === 'POST' && schedulePath[2]) {
       scheduleRuns.push(schedulePath[1]!)
+      // Comme le serveur : l'exécution se termine et laisse sa date et son état.
+      const ran = schedules.find((item) => item.id === schedulePath[1])
+      if (ran) Object.assign(ran, { lastRunAt: new Date().toISOString(), lastStatus: 'done' })
       return json(route, { ok: true }, 202)
     }
     if (schedulePath && method === 'PATCH') {
@@ -566,6 +697,7 @@ export async function mockApi(page: Page, options: MockOptions = {}) {
       const input = request.postDataJSON() as Record<string, unknown>
       return json(route, { agent: { ...input, id: agentPath[1], createdBy: 'u-1', canEdit: true } })
     }
+    if (method === 'DELETE' && agentPath) return route.fulfill({ status: 204 })
     if (key === 'POST /agents') {
       const input = request.postDataJSON() as Record<string, unknown>
       return json(route, { agent: { ...input, id: id(), createdBy: 'u-1', canEdit: true } }, 201)
@@ -590,12 +722,37 @@ export async function mockApi(page: Page, options: MockOptions = {}) {
     if (key === 'GET /me/model-keys') return json(route, keyStatus())
     if (key === 'POST /organization/model-providers') {
       if (!isAdmin()) return json(route, { error: 'Forbidden' }, 403)
-      const body = request.postDataJSON() as { name: string; baseUrl: string; apiKey?: string }
-      providerCalls.push(`add:${body.name}`)
+      const body = request.postDataJSON() as { name: string; kind?: 'custom' | 'local'; baseUrl: string; apiKey?: string }
+      providerCalls.push(`add:${body.kind ?? 'custom'}:${body.name}`)
+      // Serveur local : comme l'API, seulement un hôte de la liste blanche (ici localhost).
+      if (body.kind === 'local') {
+        const host = /^https?:\/\/([^/:]+)/.exec(body.baseUrl)?.[1]
+        if (host !== 'localhost' && host !== '127.0.0.1') return json(route, { error: 'Local server refused', reason: 'host_not_allowed' }, 400)
+        customProviders.push({ id: `cp-${customProviders.length + 1}`, name: body.name, kind: 'local', baseUrl: body.baseUrl.replace(/\/+$/, ''), hint: null })
+        return json(route, keyStatus())
+      }
       // Comme l'API : HTTPS publique, sans paramètres ; « bad » dans la clé : serveur qui refuse.
       if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(\/[^?#]*)?$/i.test(body.baseUrl) || /localhost|127\.0\.0\.1/.test(body.baseUrl)) return json(route, { error: 'Invalid URL', reason: 'invalid_endpoint' }, 400)
       if (body.apiKey?.includes('bad')) return json(route, { error: 'Endpoint rejected', reason: 'endpoint_rejected' }, 400)
       customProviders.push({ id: `cp-${customProviders.length + 1}`, name: body.name, baseUrl: body.baseUrl.replace(/\/+$/, ''), hint: body.apiKey ? body.apiKey.slice(-4) : null })
+      return json(route, keyStatus())
+    }
+    const iconPath = /^\/organization\/model-providers\/([^/]+)\/icon$/.exec(path)
+    if (iconPath && method === 'PUT') {
+      if (!isAdmin()) return json(route, { error: 'Forbidden' }, 403)
+      const item = customProviders.find((entry) => entry.id === iconPath[1])
+      if (!item) return json(route, { error: 'Not found' }, 404)
+      item.icon = (request.postDataJSON() as { icon: string | null }).icon
+      providerCalls.push(`icon:${item.id}:${item.icon ? 'set' : 'removed'}`)
+      return json(route, keyStatus())
+    }
+    const namePath = /^\/organization\/model-providers\/([^/]+)\/name$/.exec(path)
+    if (namePath && method === 'PUT') {
+      if (!isAdmin()) return json(route, { error: 'Forbidden' }, 403)
+      const item = customProviders.find((entry) => entry.id === namePath[1])
+      if (!item) return json(route, { error: 'Not found' }, 404)
+      item.name = (request.postDataJSON() as { name: string }).name.trim()
+      providerCalls.push(`name:${item.id}:${item.name}`)
       return json(route, keyStatus())
     }
     const customPath = /^\/organization\/model-providers\/([^/]+)$/.exec(path)
@@ -707,9 +864,52 @@ export async function mockApi(page: Page, options: MockOptions = {}) {
       })
     }
     if (key === 'GET /usage') {
+      usageReads.count++
+      const mine = options.usage ?? { spent: 3.2, budget: 20 }
       return json(route, {
-        usage: { period: '2026-10-01', total: { inputTokens: 1200, outputTokens: 300 }, byProvider: { mistral: { inputTokens: 1200, outputTokens: 300 } }, mine: { inputTokens: 800, outputTokens: 200 }, tools: { web: 42 }, myTools: { web: 4 }, mySpend: 3.2 },
-        limits: { monthly: 100_000, providers: {}, tools: { web: 500 }, memberTools: { web: 50 }, memberBudget: 20 },
+        usage: { period: '2026-10-01', total: { inputTokens: 1200, outputTokens: 300 }, byProvider: { mistral: { inputTokens: 1200, outputTokens: 300 } }, mine: { inputTokens: 800, outputTokens: 200 }, tools: { web: 42 }, myTools: { web: 4 }, mySpend: mine.spent },
+        limits: { monthly: 100_000, memberMonthly: 30_000_000, providers: {}, tools: { web: 500 }, memberTools: { web: 50 }, memberBudget: mine.budget, ...(mine.custom ? { memberBudgetCustom: true } : {}) },
+      })
+    }
+    if (key === 'GET /me/usage' && options.usageFresh) {
+      const today = new Date()
+      return json(route, {
+        period: '2026-11-01',
+        trackedSince: null,
+        days: Array.from({ length: 30 }, (_, index) => ({ day: new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 29 + index)).toISOString().slice(0, 10), inputTokens: 0, outputTokens: 0, euros: 0 })),
+        models: [
+          { provider: 'mistral', model: 'mistral-small-latest', inputTokens: 290_000, outputTokens: 46_000, euros: null },
+          { provider: 'google', model: 'gemini-2.5-flash', inputTokens: 38_200, outputTokens: 6_200, euros: null },
+        ],
+        agents: [],
+        tools: [{ meter: 'code', calls: 13, euros: 0 }, { meter: 'image', calls: 2, euros: 0 }, { meter: 'web', calls: 17, euros: 0 }],
+        total: { euros: 0, inputTokens: 328_200, outputTokens: 52_200 },
+        budget: null,
+      })
+    }
+    if (key === 'GET /me/usage') {
+      const today = new Date()
+      const days = Array.from({ length: 30 }, (_, index) => {
+        const day = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 29 + index)).toISOString().slice(0, 10)
+        const tokens = index % 6 === 5 ? 0 : 2_000 + index * 150
+        return { day, inputTokens: tokens, outputTokens: Math.round(tokens / 8), euros: tokens / 1_000_000 }
+      })
+      return json(route, {
+        period: '2026-11-01',
+        trackedSince: days[0]!.day,
+        days,
+        models: [
+          { provider: 'mistral', model: 'mistral-small-latest', inputTokens: 52_000, outputTokens: 6_100, euros: 0.142 },
+          { provider: 'openai', model: 'gpt-x', inputTokens: 8_000, outputTokens: 900, euros: null },
+        ],
+        agents: [
+          { id: 'agent-assistantrh', name: 'Assistant RH', avatar: { kind: 'alien', color: 'sky', eyes: 'classic', accessory: 'none' }, inputTokens: 40_000, outputTokens: 4_000, euros: 0.11 },
+          { id: null, name: null, avatar: null, inputTokens: 12_000, outputTokens: 2_100, euros: 0.032 },
+          { id: 'agent-gone', name: null, avatar: null, inputTokens: 8_000, outputTokens: 900, euros: 0 },
+        ],
+        tools: [{ meter: 'web', calls: 4, euros: 0.04 }],
+        total: { euros: options.usage?.spent ?? 3.2, inputTokens: 60_000, outputTokens: 7_000 },
+        budget: options.usage ? options.usage.budget : 20,
       })
     }
     if (key === 'GET /organization') {
@@ -718,6 +918,7 @@ export async function mockApi(page: Page, options: MockOptions = {}) {
         settings: {
           allowedProviders: ['mistral', 'openai'],
           monthlyTokenLimit: 100_000,
+          memberMonthlyTokenLimit: 30_000_000,
           providerTokenLimits: {},
           embeddingProvider: null,
           linksEnabled: false,
@@ -744,15 +945,34 @@ export async function mockApi(page: Page, options: MockOptions = {}) {
       return json(route, { settings: body })
     }
     if (key === 'GET /organization/members') {
-      return json(route, { members: [{ userId: 'u-1', email: 'camille@polaris.example', role, joinedAt: now, monthlyTokens: 1000 }], invitations: [] })
+      return json(route, {
+        members: [
+          { userId: 'u-1', email: 'camille@polaris.example', role, joinedAt: now, monthlyTokens: 1000, monthlyEuros: 0.5, ...(memberBudgets.has('u-1') ? { budget: memberBudgets.get('u-1') } : {}) },
+          { userId: 'u-2', email: 'sacha@polaris.example', role: 'member', joinedAt: now, monthlyTokens: 4000, monthlyEuros: 17, unpriced: true, ...(memberBudgets.has('u-2') ? { budget: memberBudgets.get('u-2') } : {}) },
+        ],
+        invitations: [],
+        defaultBudget: 20,
+      })
+    }
+    const budgetPath = /^\/organization\/members\/([^/]+)\/budget$/.exec(path)
+    if (budgetPath && (method === 'PUT' || method === 'DELETE')) {
+      const budget = method === 'PUT' ? (request.postDataJSON() as { budget: number | null }).budget : undefined
+      budgetCalls.push({ userId: budgetPath[1]!, budget: budget === undefined ? 'default' : budget })
+      if (budget === undefined) memberBudgets.delete(budgetPath[1]!)
+      else memberBudgets.set(budgetPath[1]!, budget)
+      return route.fulfill({ status: 204 })
     }
     if (key === 'GET /organization/mcp-servers') return json(route, { servers: mcpServers })
-    const serverPath = /^\/organization\/mcp-servers\/([^/]+)(\/discover|\/approve|\/icon)?$/.exec(path)
+    const serverPath = /^\/organization\/mcp-servers\/([^/]+)(\/discover|\/approve|\/icon|\/name)?$/.exec(path)
     const target = serverPath ? mcpServers.find((item) => item.id === serverPath[1]) : undefined
     if (serverPath && !target) return json(route, { error: 'Not found' }, 404)
     if (serverPath && target && method === 'DELETE' && !serverPath[2]) {
       mcpServers.splice(mcpServers.indexOf(target), 1)
       return route.fulfill({ status: 204 })
+    }
+    if (serverPath && target && method === 'PUT' && serverPath[2] === '/name') {
+      target.name = (request.postDataJSON() as { name: string }).name.trim()
+      return json(route, { server: target })
     }
     if (serverPath && target && method === 'PUT' && serverPath[2] === '/icon') {
       target.icon = (request.postDataJSON() as { icon: string | null }).icon
@@ -854,6 +1074,20 @@ export async function mockApi(page: Page, options: MockOptions = {}) {
       conversations.unshift({ id: id(), title: 'Voyage importé', agentId: null, model: null, projectId: null, knowledge: { agent: true, project: true }, createdAt: now, updatedAt: now })
       return json(route, { imported: 1, skipped: 0, format: 'chatgpt' }, 201)
     }
+    // Composants de maquette : comme l'API (nom unique, l'auteur supprime).
+    if (key === 'GET /design-components') return json(route, { components: designComponents })
+    if (key === 'POST /design-components') {
+      const body = request.postDataJSON() as { name: string; html: string }
+      if (designComponents.some((item) => item.name.toLowerCase() === body.name.trim().toLowerCase())) return json(route, { error: 'Name taken' }, 409)
+      const component = { id: id(), name: body.name.trim(), html: body.html, mine: true, canDelete: true, createdAt: now }
+      designComponents.unshift(component)
+      return json(route, { component }, 201)
+    }
+    if (method === 'DELETE' && path.startsWith('/design-components/')) {
+      const index = designComponents.findIndex((item) => item.id === path.slice('/design-components/'.length))
+      if (index !== -1) designComponents.splice(index, 1)
+      return route.fulfill({ status: 204 })
+    }
     // Bibliothèque de prompts (un prompt partagé par une collègue au départ).
     if (key === 'GET /prompts') return json(route, { prompts })
     if (key === 'GET /me/files') return json(route, { files: library })
@@ -935,6 +1169,38 @@ export async function mockApi(page: Page, options: MockOptions = {}) {
         return json(route, { messages: branchShown })
       }
       if (method === 'GET' && rest === '/messages') return json(route, { messages: messages.get(conversationId!) ?? [] })
+      if ((method === 'GET' && rest === '/context') || (method === 'POST' && rest === '/compact')) {
+        if (method === 'POST') {
+          compactCalls.push(conversationId!)
+          compacted.add(conversationId!)
+        }
+        const count = (options.branches ? (branchShown ?? []).length : messages.get(conversationId!)?.length) ?? 0
+        const base = options.context ?? { tokens: 1_800 }
+        const done = compacted.has(conversationId!)
+        // Comme le serveur : ce que reçoit le modèle face à sa fenêtre, dernier tour et total.
+        const composition = { system: 1_500, tools: 3_200, summary: done ? 300 : 0, messages: done ? 900 : base.tokens }
+        const context = {
+          tokens: done ? 900 : base.tokens,
+          budget: 12_000,
+          summaryTokens: composition.summary,
+          summarized: done ? Math.max(0, count - 2) : (base.summarized ?? 0),
+          messages: count,
+          forgotten: done ? 0 : (base.forgotten ?? 0),
+          compactable: !done && count >= 4,
+          window: 128_000,
+          model: 'mistral-small-latest',
+          composition,
+          used: composition.system + composition.tools + composition.summary + composition.messages,
+          lastTurn: { inputTokens: 1_180, outputTokens: 60, euros: 0.00312 },
+          total: { inputTokens: 6_400, outputTokens: 420, euros: 0.0164, unpriced: false },
+        }
+        return json(route, method === 'POST' ? { compacted: true, context } : { context })
+      }
+      if (method === 'POST' && rest === '/pick') {
+        const { content } = (request.postDataJSON() ?? {}) as { content: string }
+        pickCalls.push(content)
+        return json(route, { choice: options.pick?.(content) ?? null, source: 'model' })
+      }
       if (method === 'POST' && rest === '/regenerate') {
         // Comme le serveur : nouvelle version (sœur) de la dernière réponse ; avec un modèle, signée par lui.
         const body = (request.postDataJSON() ?? {}) as { model?: { provider: string; model: string } }
@@ -1146,13 +1412,15 @@ export async function mockApi(page: Page, options: MockOptions = {}) {
             ]),
           })
         }
-        const answer = options.answer ?? 'Bonjour !'
+        const answer = (typeof options.answer === 'function' ? options.answer(content) : options.answer) ?? 'Bonjour !'
         const userMessage = { id: id(), role: 'user' as const, content, createdAt: now }
         // Auteur de la réponse : l'agent ou le modèle de la conversation à cet instant.
         const current = conversations.find((item) => item.id === conversationId) as { agentId: string | null; model: { provider: string; model: string } | null } | undefined
         // Sans choix : le modèle par défaut (celui de GET /models).
         const author = current?.agentId ? `agent:${current.agentId}` : current?.model ? `model:${current.model.provider}:${current.model.model}` : 'model:mistral:mistral-small-latest'
-        const assistantMessage = { id: id(), role: 'assistant' as const, content: answer, createdAt: now, author, ...(options.continuation ? { incomplete: true } : {}) }
+        // Consommation de la réponse (jetons et coût), gardée avec elle comme le fait le serveur.
+        const usage = { inputTokens: 1_180, outputTokens: 60, euros: 0.00312, ...(options.answerTools ? { tools: options.answerTools } : {}) }
+        const assistantMessage = { id: id(), role: 'assistant' as const, content: answer, createdAt: now, author, activity: { startedAt: 0, endedAt: 0, steps: [], consulted: [], usage }, ...(options.continuation ? { incomplete: true } : {}) }
         messages.get(conversationId!)?.push(userMessage, assistantMessage)
         // Comme le serveur : le premier message donne son titre à la conversation.
         const conversation = conversations.find((item) => item.id === conversationId)
@@ -1195,5 +1463,5 @@ export async function mockApi(page: Page, options: MockOptions = {}) {
     return json(route, { error: 'Not found' }, 404)
   })
 
-  return { kbCalls, unknown, feedbackCalls, decisions, cancels: () => cancels, oauthCallbacks, createdConnectors, audioCalls, speechCalls, savedSettings, appliedProposals, decisionCalls, schedules, scheduleRuns, savedPreferences, conversationPatches, presets, continueCalls, forks, library, copies, regenerateCalls, branchCalls, accessCalls, groups, skills, agentSaves, catalogAdds, mcpServers, emptyJsonBodies, approveCalls, apiKeys, apiKeyCreates, templateInstalls, adminOverviewCalls, brandingCalls, securityCalls, keyCalls, providerCalls, previewCalls, conversationCreates: () => conversationCreates }
+  return { usageReads, budgetCalls, compactCalls, pickCalls, projectCalls, kbCalls, unknown, feedbackCalls, decisions, cancels: () => cancels, oauthCallbacks, createdConnectors, audioCalls, speechCalls, savedSettings, appliedProposals, decisionCalls, schedules, scheduleRuns, workflows, workflowSaves, workflowRuns, savedPreferences, conversationPatches, presets, continueCalls, forks, library, copies, regenerateCalls, branchCalls, accessCalls, groups, skills, agentSaves, catalogAdds, mcpServers, emptyJsonBodies, approveCalls, apiKeys, apiKeyCreates, templateInstalls, adminOverviewCalls, brandingCalls, securityCalls, keyCalls, providerCalls, previewCalls, conversationCreates: () => conversationCreates }
 }

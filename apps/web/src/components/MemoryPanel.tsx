@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Brain, Trash2 } from 'lucide-react'
 import { api, type UserMemory } from '../lib/api'
 import { useI18n } from '../lib/i18n'
-import { ListEmpty, ListRow, ListRows, ListSection, PanelSearch, RowAction, SectionAction } from './ui/List'
+import { ListEmpty, ListRow, ListRows, ListSection, PanelSearch, RowMenu, SectionAction } from './ui/List'
 
 type Props = {
   enabled: boolean
@@ -87,11 +87,7 @@ export default function MemoryPanel({ enabled, onToggle, onError }: Props) {
                 icon={<Brain size={15} />}
                 title={memory.content}
                 tooltip={memory.content}
-                actions={
-                  <RowAction label={t('memory.delete', { text: memory.content.slice(0, 40) })} title={t('common.delete')} onClick={() => void remove(memory.id)}>
-                    <Trash2 size={12} />
-                  </RowAction>
-                }
+                actions={<RowMenu label={t('menu.more', { name: memory.content.slice(0, 40) })} items={[{ label: t('common.delete'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void remove(memory.id) }]} />}
               />
             ))}
           </ListRows>

@@ -36,6 +36,52 @@ export type MessageActivity = {
   steps: AgentStep[]
   /** Toutes les sources consultées, citées ou non. */
   consulted: MessageSource[]
+  /** Consommation de la réponse (jetons du modèle) et son coût au tarif du moment. */
+  usage?: ResponseUsage
+}
+
+export type ResponseUsage = {
+  inputTokens: number
+  outputTokens: number
+  /** Coût en euros ; absent : modèle sans tarif, ou clé personnelle. */
+  euros?: number
+  /** Payée par la clé personnelle (hors budget de l'organisation). */
+  personal?: true
+  /** Estimation (le fournisseur n'a pas compté). */
+  estimated?: true
+  /** Outils appelés pour la réponse (sous-agents et mode code compris) : toujours aux frais de l'organisation. */
+  tools?: { calls: Partial<Record<ToolMeter, number>>; euros: number }
+}
+
+/** Ma consommation : 30 jours, et ce mois-ci par modèle, par agent et par outil. */
+export type MyUsage = {
+  period: string
+  /** Premier jour suivi au jour près (détail par jour et par agent) ; null : rien encore. */
+  trackedSince: string | null
+  days: { day: string; inputTokens: number; outputTokens: number; euros: number }[]
+  models: { provider: string; model: string; inputTokens: number; outputTokens: number; euros: number | null }[]
+  agents: { id: string | null; name: string | null; avatar: AgentAvatarData | null; inputTokens: number; outputTokens: number; euros: number }[]
+  tools: { meter: ToolMeter; calls: number; euros: number }[]
+  total: { euros: number; inputTokens: number; outputTokens: number }
+  budget: number | null
+}
+
+/** Contexte d'une conversation : historique donné au modèle, résumé, compaction possible. */
+export type ConversationContext = {
+  tokens: number
+  budget: number
+  summaryTokens: number
+  summarized: number
+  messages: number
+  forgotten: number
+  compactable: boolean
+  /** Fenêtre de contexte du modèle, et ce qu'il reçoit : consignes, outils, résumé, messages. */
+  window: number
+  model: string
+  used: number
+  composition: { system: number; tools: number; summary: number; messages: number }
+  lastTurn?: { inputTokens: number; outputTokens: number; euros?: number }
+  total: { inputTokens: number; outputTokens: number; euros: number; unpriced: boolean }
 }
 
 /** Fichier produit par l'interpréteur de code, rattaché à une réponse. */
@@ -142,6 +188,8 @@ export type Preset = { id: string; name: string; settings: ConversationSettings;
 /** Prompt de la bibliothèque : le mien, ou partagé avec moi (lecture ou modification). */
 export type Prompt = { id: string; name: string; content: string; mine: boolean; shared: boolean; canEdit: boolean; updatedAt: string }
 export type PromptInput = { name: string; content: string }
+/** Composant de maquette de l'organisation (réutilisé par data-component="Nom"). */
+export type DesignComponent = { id: string; name: string; html: string; mine: boolean; canDelete: boolean; createdAt: string }
 
 /** Autorisation sur un agent ou un prompt : une personne, un groupe, ou toute l'organisation. */
 export type AccessGrant = {
@@ -236,13 +284,30 @@ export type SearchHit = { id: string; title: string; snippet?: string }
 export type Project = {
   id: string
   name: string
+  /** Photo choisie comme icône ; null : dossier par défaut. */
+  icon: string | null
   conversationCount: number
   createdAt: string
   updatedAt: string
 }
 
-export type ProviderId = 'mistral' | 'openai' | 'anthropic' | 'google' | 'local' | 'custom'
-export const providerIds = ['mistral', 'openai', 'anthropic', 'google', 'local', 'custom'] as const
+/** Fournisseurs préréglés compatibles OpenAI : adresse fixée par le serveur, seule la clé est saisie. */
+export const presetProviderIds = [
+  'groq',
+  'deepseek',
+  'xai',
+  'openrouter',
+  'together',
+  'fireworks',
+  'cerebras',
+  'deepinfra',
+  'huggingface',
+  'sambanova',
+  'moonshot',
+  'scaleway',
+] as const
+export const providerIds = ['mistral', 'openai', 'anthropic', 'google', ...presetProviderIds, 'local', 'custom'] as const
+export type ProviderId = (typeof providerIds)[number]
 
 export type ModelSelection = { provider: ProviderId; model: string }
 
@@ -271,13 +336,14 @@ export type AlienAvatar = {
 export type AgentAvatarData = AlienAvatar | { kind: 'image'; data: string }
 
 /** Outils d'agent ; write = demande ton accord à chaque utilisation. */
-export const toolIds = ['search_knowledge', 'save_to_knowledge', 'web_search', 'code_interpreter', 'mcp', 'delegate', 'image_generation'] as const
+export const toolIds = ['search_knowledge', 'save_to_knowledge', 'web_search', 'code_interpreter', 'code_mode', 'mcp', 'delegate', 'image_generation'] as const
 export type ToolId = (typeof toolIds)[number]
 export const toolAccess: Record<ToolId, 'read' | 'write'> = {
   search_knowledge: 'read',
   save_to_knowledge: 'write',
   web_search: 'read',
   code_interpreter: 'read',
+  code_mode: 'read',
   // Accès réel fixé outil par outil par l'admin ; les écritures demandent ton accord.
   mcp: 'write',
   delegate: 'read',
@@ -404,10 +470,15 @@ export type Usage = {
   }
   limits: {
     monthly: number | null
+    /** Mon plafond de tokens du mois (le même pour chaque membre) ; null = illimité. */
+    memberMonthly?: number | null
     providers: Partial<Record<ProviderId, number>>
     tools?: Partial<Record<ToolMeter, number>>
     memberTools?: Partial<Record<ToolMeter, number>>
+    /** Mon budget du mois : mon exception s'il y en a une, sinon celui de tous les membres. */
     memberBudget?: number | null
+    /** Mon budget a été fixé pour moi par un administrateur. */
+    memberBudgetCustom?: true
     budget?: number | null
   }
 }
@@ -417,6 +488,8 @@ export type EmbeddingProvider = 'mistral' | 'openai' | 'google' | 'local'
 export type OrganizationSettings = {
   allowedProviders: ProviderId[]
   monthlyTokenLimit: number | null
+  /** Plafond de tokens de chaque membre, remis à zéro le 1er du mois ; null = illimité. */
+  memberMonthlyTokenLimit?: number | null
   providerTokenLimits: Partial<Record<ProviderId, number>>
   /** Embeddings des bases de connaissances ; null = mots-clés seulement. */
   embeddingProvider: EmbeddingProvider | null
@@ -444,7 +517,7 @@ export type OrganizationSettings = {
 }
 
 /** Fournisseurs dont une clé d'API peut être saisie (le serveur local est fixé par la configuration). */
-export const keyProviders = ['mistral', 'openai', 'anthropic', 'google'] as const
+export const keyProviders = ['mistral', 'openai', 'anthropic', 'google', ...presetProviderIds] as const
 export type KeyProvider = (typeof keyProviders)[number]
 
 /** Clé qui sert un fournisseur pour moi : jamais la clé elle-même, ses 4 derniers caractères au plus. */
@@ -466,9 +539,13 @@ export type ModelKeyStatus = {
 export type CustomProviderStatus = {
   id: string
   name: string
+  /** custom : service en ligne ; local : serveur de la liste blanche de la plateforme. */
+  kind?: 'custom' | 'local'
   allowed: boolean
   /** Modèles publiés : 0, le serveur ne répond pas. */
   models: number
+  /** Photo choisie comme logo (data URL) ; null : logo par défaut. */
+  icon?: string | null
   /** Administrateur seulement. */
   baseUrl?: string
   hint?: string | null
@@ -508,7 +585,8 @@ export type McpServer = {
   hasToken?: boolean
   /** Connecteur du catalogue reconnu à son adresse (logo, catégorie). */
   catalogId?: string
-  tools: { name: string; title: string | null; access: 'read' | 'write' }[]
+  /** Fonctionnalités approuvées : leur description (approuvée, bornée) et si elles lisent ou écrivent. */
+  tools: { name: string; title: string | null; description?: string; access: 'read' | 'write' }[]
   /** Photo choisie par un administrateur ; sinon logo du catalogue ou initiale. */
   icon?: string | null
 }
@@ -550,7 +628,9 @@ export type McpDiscoveredTool = {
   inputSchema: { properties?: Record<string, { description?: unknown; type?: unknown }> }
 }
 
-export type Member = { userId: string; email: string; role: Role; joinedAt: string; monthlyTokens: number }
+/** budget : exception propre au membre (absent = budget par défaut des membres ; null = illimité). */
+/** monthlyEuros : ce que compte son budget ce mois-ci ; unpriced : un modèle utilisé n'a pas de tarif. */
+export type Member = { userId: string; email: string; role: Role; joinedAt: string; monthlyTokens: number; monthlyEuros?: number; unpriced?: boolean; budget?: number | null }
 export type Invitation = { id: string; email: string; role: Exclude<Role, 'owner'>; createdAt: string; expiresAt: string }
 
 export class ApiError extends Error {
@@ -577,6 +657,7 @@ async function errorMessage(response: Response) {
   if (body.reason === 'member_budget_exceeded') return t('error.memberBudget')
   if (body.reason === 'provider_quota_exceeded') return t('error.providerQuota')
   if (body.reason === 'quota_exceeded') return t('error.quota')
+  if (body.reason === 'member_quota_exceeded') return t('error.memberQuota')
   if (body.reason === 'key_rejected') return t('models.error.rejected')
   if (body.reason === 'personal_keys_disabled') return t('models.error.personalOff')
   if (body.reason === 'invalid_endpoint') return t('models.error.invalidUrl')
@@ -585,6 +666,8 @@ async function errorMessage(response: Response) {
   if (body.reason === 'preview_failed' || body.reason === 'preview_unsupported') return t('preview.failed')
   if (body.reason === 'endpoint_rejected') return t('models.error.endpointRejected')
   if (body.reason === 'too_many_providers') return t('models.error.tooMany')
+  if (body.reason === 'local_disabled') return t('models.error.localDisabled')
+  if (body.reason === 'host_not_allowed') return t('models.error.hostNotAllowed')
   if (body.error === 'Provider not allowed') return t('error.providerNotAllowed')
   if (body.error === 'Malware detected') return t('error.malware')
   if (body.error === 'Scanner unavailable') return t('error.scanner')
@@ -786,11 +869,17 @@ export type ImproveResult = {
 export type ScheduleRule = { cadence: 'daily'; hour: number } | { cadence: 'weekly'; hour: number; weekday: number }
 export type AgentSchedule = {
   id: string
-  agentId: string
-  conversationId: string
+  /** Ce que lance la tâche : un agent, un workflow, ou (ni l'un ni l'autre) un modèle d'IA. */
+  agentId: string | null
+  workflowId: string | null
+  /** Agent ou modèle : SA conversation ; workflow : aucune (chaque exécution a la sienne). */
+  conversationId: string | null
+  /** Tâche « modèle » : le modèle de sa conversation. */
+  model?: ModelSelection | null
   name: string
   prompt: string
-  kind: 'schedule' | 'knowledge'
+  /** Heure, document ajouté, à la main, ou appel d'une application. */
+  kind: 'schedule' | 'knowledge' | 'manual' | 'webhook'
   rule: ScheduleRule | null
   timezone: string
   enabled: boolean
@@ -798,7 +887,50 @@ export type AgentSchedule = {
   lastRunAt: string | null
   lastStatus: 'done' | 'paused' | 'error' | 'skipped' | null
 }
-export type ScheduleInput = { agentId: string; name: string; prompt: string; kind: AgentSchedule['kind']; cadence?: 'daily' | 'weekly'; hour?: number; weekday?: number; timezone: string }
+export type ScheduleInput = { agentId?: string; workflowId?: string; model?: ModelSelection; name: string; prompt: string; kind: AgentSchedule['kind']; cadence?: 'daily' | 'weekly'; hour?: number; weekday?: number; timezone: string }
+
+/** Outils proposés seuls dans un workflow (les autres n'ont de sens qu'avec un agent). */
+export const workflowTools = ['web_search', 'code_interpreter', 'image_generation', 'mcp'] as const
+export type WorkflowTool = (typeof workflowTools)[number]
+/**
+ * Une étape : un agent (avec ses outils), un modèle d'IA (sans outil), ou un outil
+ * seul ; pour un connecteur, UNE de ses fonctionnalités (mcpTool).
+ */
+export type WorkflowStep =
+  | { kind: 'agent'; agentId: string; instruction: string }
+  | { kind: 'model'; provider: ProviderId; model: string; instruction: string }
+  | { kind: 'tool'; tool: WorkflowTool; serverId?: string; mcpTool?: string; instruction: string }
+/** Emblème d'un workflow : un flocon (une branche par étape), sa couleur, ses branches, son symbole. */
+export const flakeStyles = ['fine', 'cristal', 'rond'] as const
+export const flakeGlyphs = ['star', 'mail', 'file', 'search', 'chart', 'zap', 'bell', 'users', 'calendar', 'shield', 'ticket', 'globe'] as const
+/** Forme de la pastille d'une constellation (emblème d'un workflow). */
+export const workflowShapes = ['rond', 'carre', 'hexagone'] as const
+/** Couleur et forme de la constellation ; style et symbole : ceux du flocon (gardé pour plus tard). */
+export type WorkflowLook = { color: (typeof alienColors)[number]; style: (typeof flakeStyles)[number]; glyph: (typeof flakeGlyphs)[number]; shape?: (typeof workflowShapes)[number] }
+export type WorkflowDefinition = { steps: WorkflowStep[]; look?: WorkflowLook }
+export type Workflow = { id: string; name: string; definition: WorkflowDefinition; createdAt: string; updatedAt: string }
+export type WorkflowRun = {
+  id: string
+  workflowId: string
+  conversationId: string
+  scheduleId: string | null
+  /** Étapes terminées (la suivante à lancer). */
+  step: number
+  steps: number
+  status: 'running' | 'waiting' | 'done' | 'error' | 'stopped'
+  error: string | null
+  createdAt: string
+  updatedAt: string
+}
+/** Workflow prêt à l'emploi : ses agents sont installés depuis le catalogue d'agents. */
+export type WorkflowTemplate = {
+  id: string
+  name: string
+  description: string
+  trigger: AgentSchedule['kind']
+  look?: WorkflowLook
+  steps: ({ kind: 'agent'; template: string; instruction: string } | { kind: 'tool'; tool: Exclude<WorkflowTool, 'mcp'>; instruction: string })[]
+}
 
 /** Atelier d'entraînement : exemples étiquetés et têtes de décision mesurées. */
 export type Confusion = { tp: number; fn: number; tn: number; fp: number }
@@ -1004,6 +1136,13 @@ export const api = {
     return 'conversation' in data ? data.conversation : data
   },
 
+  /** Choix automatique (« ? ») : qui devrait répondre à ce message. Ne change rien côté serveur. */
+  pickResponder: async (id: string, content: string, signal?: AbortSignal) =>
+    request<{
+      choice: { kind: 'agent'; agentId: string } | { kind: 'model'; selection: ModelSelection } | null
+      source: 'model' | 'lexical' | 'current'
+    }>(`/conversations/${id}/pick`, { ...json('POST', { content }), ...(signal ? { signal } : {}) }),
+
   updateConversation: async (
     id: string,
     changes: {
@@ -1089,6 +1228,10 @@ export const api = {
   createPrompt: async (input: PromptInput) => (await request<{ prompt: Prompt }>('/prompts', json('POST', input))).prompt,
   updatePrompt: async (id: string, input: PromptInput) => (await request<{ prompt: Prompt }>(`/prompts/${id}`, json('PUT', input))).prompt,
   deletePrompt: (id: string) => request<void>(`/prompts/${id}`, { method: 'DELETE' }),
+  listDesignComponents: async () => (await request<{ components: DesignComponent[] }>('/design-components')).components,
+  createDesignComponent: async (input: { name: string; html: string }) =>
+    (await request<{ component: DesignComponent }>('/design-components', json('POST', input))).component,
+  deleteDesignComponent: (id: string) => request<void>(`/design-components/${id}`, { method: 'DELETE' }),
 
   /** Import d'un fichier exporté d'un autre service (ChatGPT, LibreChat, Snowfall). */
   importConversations: (data: unknown) =>
@@ -1105,7 +1248,20 @@ export const api = {
 
   /** Agents planifiés (chacun les siens). */
   listSchedules: async () => (await request<{ schedules: AgentSchedule[] }>('/me/schedules')).schedules,
-  createSchedule: async (input: ScheduleInput) => (await request<{ schedule: AgentSchedule }>('/me/schedules', json('POST', input))).schedule,
+  /** hookUrl : adresse secrète d'une tâche « appel d'une application », montrée cette fois seulement. */
+  createSchedule: async (input: ScheduleInput) => {
+    const created = await request<{ schedule: AgentSchedule; hook?: { url: string } }>('/me/schedules', json('POST', input))
+    return { ...created.schedule, ...(created.hook ? { hookUrl: created.hook.url } : {}) } as AgentSchedule & { hookUrl?: string }
+  },
+  listWorkflows: async () => (await request<{ workflows: Workflow[] }>('/workflows')).workflows,
+  saveWorkflow: async (input: { name: string; definition: WorkflowDefinition }, id?: string) =>
+    (await request<{ workflow: Workflow }>(id ? `/workflows/${id}` : '/workflows', json(id ? 'PUT' : 'POST', input))).workflow,
+  deleteWorkflow: (id: string) => request<void>(`/workflows/${id}`, { method: 'DELETE' }),
+  runWorkflow: async (id: string, input?: string) => (await request<{ run: WorkflowRun }>(`/workflows/${id}/run`, json('POST', input ? { input } : {}))).run,
+  workflowRuns: async (id?: string) => (await request<{ runs: WorkflowRun[] }>(id ? `/workflows/${id}/runs` : '/me/workflow-runs')).runs,
+  stopWorkflowRun: async (id: string) => (await request<{ run: WorkflowRun }>(`/workflow-runs/${id}/stop`, json('POST', {}))).run,
+  workflowTemplates: async () => (await request<{ templates: WorkflowTemplate[] }>('/workflow-templates')).templates,
+  installWorkflowTemplate: async (id: string) => await request<{ workflow: Workflow; trigger: AgentSchedule['kind'] }>(`/workflow-templates/${id}/install`, json('POST', {})),
   setScheduleEnabled: async (id: string, enabled: boolean) => (await request<{ schedule: AgentSchedule }>(`/me/schedules/${id}`, json('PATCH', { enabled }))).schedule,
   runSchedule: (id: string) => request<{ ok: true }>(`/me/schedules/${id}/run`, json('POST', {})),
   deleteSchedule: (id: string) => request<void>(`/me/schedules/${id}`, { method: 'DELETE' }),
@@ -1235,6 +1391,8 @@ export const api = {
   createProject: async (name: string) => (await request<{ project: Project }>('/projects', json('POST', { name }))).project,
   renameProject: async (id: string, name: string) =>
     (await request<{ project: Project }>(`/projects/${id}`, json('PATCH', { name }))).project,
+  setProjectIcon: async (id: string, icon: string | null) =>
+    (await request<{ project: Project }>(`/projects/${id}/icon`, json('PUT', { icon }))).project,
   deleteProject: (id: string) => request<void>(`/projects/${id}`, { method: 'DELETE' }),
 
   getPreferences: async () => (await request<{ preferences: Preferences }>('/me/preferences')).preferences,
@@ -1242,6 +1400,7 @@ export const api = {
     (await request<{ preferences: Preferences }>('/me/preferences', json('PUT', preferences))).preferences,
 
   getUsage: () => request<Usage>('/usage'),
+  getMyUsage: () => request<MyUsage>('/me/usage'),
   getOrganizationCosts: () => request<OrganizationCosts>('/organization/costs'),
   /** Administration › Pilotage (administrateurs) : totaux de l'organisation. */
   getAdminOverview: (days: AdminPeriod) => request<AdminOverview>(`/admin/overview?days=${days}`),
@@ -1263,16 +1422,24 @@ export const api = {
   removeModelKey: (scope: 'personal' | 'organization', provider: KeyProvider) =>
     request<ModelKeysView>(`${scope === 'personal' ? '/me' : '/organization'}/model-keys/${provider}`, { method: 'DELETE' }),
   // Fournisseurs personnalisés (serveurs compatibles OpenAI) : administrateurs seulement.
-  addModelProvider: (input: { name: string; baseUrl: string; apiKey?: string }) => request<ModelKeysView>('/organization/model-providers', json('POST', input)),
+  addModelProvider: (input: { name: string; kind?: 'custom' | 'local'; baseUrl: string; apiKey?: string }) => request<ModelKeysView>('/organization/model-providers', json('POST', input)),
   removeModelProvider: (id: string) => request<ModelKeysView>(`/organization/model-providers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  renameModelProvider: (id: string, name: string) => request<ModelKeysView>(`/organization/model-providers/${encodeURIComponent(id)}/name`, json('PUT', { name })),
+  setModelProviderIcon: (id: string, icon: string | null) => request<ModelKeysView>(`/organization/model-providers/${encodeURIComponent(id)}/icon`, json('PUT', { icon })),
   saveOrganizationSettings: async (settings: OrganizationSettings) =>
     (await request<{ settings: OrganizationSettings }>('/organization/settings', json('PUT', settings))).settings,
   saveSso: (sso: { alias: string | null; defaultRole: 'member' | 'reader' }) =>
     request<{ sso: typeof sso }>('/organization/sso', json('PUT', sso)),
 
-  listMembers: () => request<{ members: Member[]; invitations: Invitation[] }>('/organization/members'),
+  listMembers: () => request<{ members: Member[]; invitations: Invitation[]; defaultBudget?: number | null }>('/organization/members'),
   setMemberRole: (userId: string, role: Role) =>
     request<void>(`/organization/members/${userId}`, json('PATCH', { role })),
+  /** Budget propre d'un membre (null : illimité) ; resetMemberBudget : retour au budget par défaut. */
+  setMemberBudget: (userId: string, budget: number | null) => request<void>(`/organization/members/${userId}/budget`, json('PUT', { budget })),
+  resetMemberBudget: (userId: string) => request<void>(`/organization/members/${userId}/budget`, { method: 'DELETE' }),
+  getContext: async (conversationId: string) => (await request<{ context: ConversationContext }>(`/conversations/${conversationId}/context`)).context,
+  compactConversation: (conversationId: string) =>
+    request<{ compacted: boolean; context: ConversationContext }>(`/conversations/${conversationId}/compact`, { method: 'POST' }),
   removeMember: (userId: string) => request<void>(`/organization/members/${userId}`, { method: 'DELETE' }),
   invite: async (email: string, role: Invitation['role']) =>
     (await request<{ invitation: Invitation }>('/organization/invitations', json('POST', { email, role }))).invitation,
@@ -1305,6 +1472,8 @@ export const api = {
     (await request<{ server: McpServer }>(`/organization/mcp-servers/${id}`, json('PATCH', { enabled }))).server,
   setMcpServerIcon: async (id: string, icon: string | null) =>
     (await request<{ server: McpServer }>(`/organization/mcp-servers/${id}/icon`, json('PUT', { icon }))).server,
+  renameMcpServer: async (id: string, name: string) =>
+    (await request<{ server: McpServer }>(`/organization/mcp-servers/${id}/name`, json('PUT', { name }))).server,
   deleteMcpServer: (id: string) => request<void>(`/organization/mcp-servers/${id}`, { method: 'DELETE' }),
   // Catalogue d'agents prêts à l'emploi.
   listAgentTemplates: async () => (await request<{ templates: AgentTemplate[] }>('/agent-templates')).templates,

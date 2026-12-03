@@ -15,12 +15,23 @@ test('prompts : création, « / » dans la saisie, variables renseignées', asyn
   await expect(page.getByText('Résumé')).toBeVisible()
 
   await page.getByRole('button', { name: 'Nouveau prompt' }).click()
-  await page.getByLabel('Nom', { exact: true }).fill('Traduction')
-  await page.getByLabel('Texte du prompt').fill('Traduis en {{langue}} : {{texte}}')
-  await expect(page.getByText('Variables : langue, texte')).toBeVisible()
+  // Fenêtre de création.
+  const dialog = page.getByRole('form', { name: 'Nouveau prompt' })
+  await dialog.getByLabel('Nom', { exact: true }).fill('Traduction')
+  await dialog.getByLabel('Texte du prompt').fill('Traduis en {{langue}} : {{texte}}')
+  await expect(dialog.getByText('Variables : langue, texte')).toBeVisible()
+  // Aperçu en grand, comme le bonhomme d'un agent : la bulle suit la saisie (2 variables).
+  const preview = dialog.getByRole('img', { name: 'Bulle du prompt' })
+  await expect(preview).toBeVisible()
+  await expect(preview.getByRole('img', { name: '2 variable(s) à remplir' })).toBeVisible()
   const created = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/api/prompts'))
-  await page.getByRole('button', { name: 'Enregistrer' }).click()
+  await dialog.getByRole('button', { name: 'Créer' }).click()
   expect((await created).postDataJSON()).toEqual({ name: 'Traduction', content: 'Traduis en {{langue}} : {{texte}}' })
+  // Liste par défaut ; en grille : une bulle où l'on voit ses lignes (5 mots), et en pastille les 2 variables à remplir.
+  await page.getByRole('button', { name: 'Afficher en grille' }).click()
+  const tile = page.locator('.grid-tile-wrap', { hasText: 'Traduction' })
+  await expect(tile.locator('.emblem line')).toHaveCount(5)
+  await expect(tile.getByRole('img', { name: '2 variable(s) à remplir' })).toBeVisible()
   await page.screenshot({ path: info.outputPath('bibliotheque.png') })
   if (mobile) await page.mouse.click((page.viewportSize()?.width ?? 400) - 10, 300)
 

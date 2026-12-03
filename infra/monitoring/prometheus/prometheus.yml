@@ -17,6 +17,12 @@ scrape_configs:
     authorization:
       type: Bearer
       credentials_file: /run/secrets/metrics_token
+    # TLS 1.3, certificat de l'API vérifié par l'autorité interne.
+    scheme: https
+    tls_config:
+      ca_file: /etc/prometheus-ca/ca.crt
+      server_name: api
+      min_version: TLS13
     static_configs:
       - targets: ["api:9464"]
 

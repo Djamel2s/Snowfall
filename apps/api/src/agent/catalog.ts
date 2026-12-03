@@ -5,7 +5,7 @@
 // puis, à l'exécution, l'utilisateur approuve chaque appel d'écriture.
 // Un outil absent d'un niveau n'est même pas proposé au modèle.
 
-export const toolIds = ["search_knowledge", "save_to_knowledge", "web_search", "code_interpreter", "mcp", "delegate", "image_generation"] as const;
+export const toolIds = ["search_knowledge", "save_to_knowledge", "web_search", "code_interpreter", "code_mode", "mcp", "delegate", "image_generation"] as const;
 export type ToolId = (typeof toolIds)[number];
 
 export const toolAccess: Record<ToolId, "read" | "write"> = {
@@ -17,6 +17,10 @@ export const toolAccess: Record<ToolId, "read" | "write"> = {
   // Lecture : le code tourne dans un bac à sable sans réseau, sans effet hors de lui.
   // Local : permis aussi aux conversations confidentielles.
   code_interpreter: "read",
+  // Mode code : le code enchaîne les outils de LECTURE de l'agent (bac à sable sans
+  // réseau ; c'est l'API qui exécute chaque appel, avec ses contrôles). Exige
+  // l'interpréteur de code ; les écritures restent des appels directs, validés.
+  code_mode: "read",
   // Serveurs d'outils externes approuvés par l'admin. Écriture par prudence :
   // l'accès réel est fixé outil par outil à l'approbation. Jamais en confidentiel.
   mcp: "write",
@@ -27,7 +31,7 @@ export const toolAccess: Record<ToolId, "read" | "write"> = {
 };
 
 /** Outils qui demandent un service de la plateforme (SearXNG, bac à sable, MCP activé). */
-export const platformDependentTools: ToolId[] = ["web_search", "code_interpreter", "mcp", "image_generation"];
+export const platformDependentTools: ToolId[] = ["web_search", "code_interpreter", "code_mode", "mcp", "image_generation"];
 
 /**
  * Outils de l'organisation par défaut : ceux de la base de connaissances (les
@@ -51,5 +55,8 @@ export function knownTools(values: readonly string[]): ToolId[] {
  */
 export function permittedTools(organization: readonly ToolId[], agent: readonly ToolId[] | null): Set<ToolId> {
   const chosen = agent ?? defaultAgentTools;
-  return new Set(toolIds.filter((id) => organization.includes(id) && chosen.includes(id)));
+  const permitted = new Set(toolIds.filter((id) => organization.includes(id) && chosen.includes(id)));
+  // Le Mode code passe par l'interpréteur de code : sans lui, rien.
+  if (!permitted.has("code_interpreter")) permitted.delete("code_mode");
+  return permitted;
 }

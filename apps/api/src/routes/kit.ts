@@ -41,8 +41,8 @@ export function createRouteKit(audit: AuditLog): RouteKit {
       });
       return reply.code(403).send({ error: "Forbidden" });
     },
-    record(request, user, event) {
-      return audit.record(request, {
+    async record(request, user, event) {
+      await audit.record(request, {
         outcome: "success",
         ...event,
         actorUserId: user.userId,

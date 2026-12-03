@@ -90,7 +90,7 @@ export function createAnthropicModel(model: string, settings: ProviderSettings):
         max_tokens: Math.min(request.generation?.maxOutputTokens ?? settings.maxOutputTokens, settings.maxOutputTokens),
         // Température : refusée avec la réflexion (modèles récents) ; sinon celle de l'agent.
         ...(request.generation?.temperature !== undefined && !SUPPORTS_EFFORT.test(model) ? { temperature: request.generation.temperature } : {}),
-        system: buildSystemPrompt(request.instructions, request.summary, request.memories, request.profile),
+        system: buildSystemPrompt(request.instructions, request.summary, request.memories, request.profile, request.components),
         messages: toAnthropicMessages(conversationTurns(request)),
         ...(request.tools?.length ? { tools: toAnthropicTools(request.tools) } : {}),
         // Cache automatique : tout le début de requête (outils, système, historique)
@@ -149,7 +149,7 @@ export function createAnthropicModel(model: string, settings: ProviderSettings):
 }
 
 export async function listAnthropicModels(settings: ProviderSettings): Promise<ModelInfo[]> {
-  const client = new Anthropic({ apiKey: settings.apiKey, maxRetries: 1, timeout: 5_000 });
+  const client = new Anthropic({ apiKey: settings.apiKey, maxRetries: 0, timeout: 5_000 });
   const models: ModelInfo[] = [];
 
   for await (const item of client.models.list()) {

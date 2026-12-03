@@ -22,6 +22,14 @@ export type ToolResult = {
   isError?: boolean;
   /** Recherche sans résultat : affiché dans l'activité (« aucun résultat »), sans être une erreur. */
   empty?: boolean;
+  /**
+   * Texte brut, sans balises ni marquage, pour un PROGRAMME (Mode code : json.loads
+   * sur le résultat d'un connecteur). Jamais montré au modèle tel quel : la sortie
+   * d'un programme qui l'a lu est marquée à son tour (agent/code-mode-tool.ts).
+   */
+  raw?: string;
+  /** Le texte brut vient d'un inconnu (ticket, page) : la sortie du programme sera marquée. */
+  rawUntrusted?: boolean;
 };
 
 /** Ce que l'utilisateur voit avant d'approuver : construit par NOTRE code à partir des arguments validés. */

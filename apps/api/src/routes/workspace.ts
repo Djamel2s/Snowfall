@@ -1,5 +1,5 @@
 import { PRICE_KEY, MAX_PRICED_MODELS, MAX_TOKEN_PRICE, MAX_TOOL_PRICE, priceOf, tokenCost } from "../workspace/costs.js";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { detectSensitive } from "../security/sensitive.js";
 import { detectInjection } from "../security/injection.js";
 import { z } from "zod";
@@ -8,10 +8,11 @@ import { organizationRoles, type AuthenticatedUser } from "../auth/auth.js";
 import { embeddingProviders, type EmbeddingProvider } from "../knowledge/embeddings.js";
 import { keyProviders } from "../llm/keys.js";
 import { providerIds, type ProviderId } from "../llm/types.js";
+import { iconSchema } from "../agents/profile.js";
 import type { ProjectStore } from "../projects/store.js";
 import { MemberRuleError, type MemberStore } from "../workspace/members.js";
 import { locales, MAX_INSTRUCTIONS, themes, type PreferencesStore } from "../workspace/preferences.js";
-import { toolMeters, type SettingsStore, type ToolUsageStore } from "../workspace/settings.js";
+import { memberBudgetOf, toolMeters, type SettingsStore, type ToolUsageStore } from "../workspace/settings.js";
 import type { RouteKit } from "./kit.js";
 
 export type WorkspaceDependencies = {
@@ -35,6 +36,8 @@ export type WorkspaceDependencies = {
 
 const uuidParams = z.object({ id: z.uuid() });
 const memberParams = z.object({ userId: z.uuid() });
+/** Budget propre d'un membre : euros (0 : plus rien aux frais de l'organisation), ou null (illimité). */
+const memberBudgetBody = z.object({ budget: z.number().min(0).max(1_000_000).transform((value) => Math.round(value * 100) / 100).nullable() }).strict();
 const MAX_TOKEN_LIMIT = 1_000_000_000_000;
 
 const tokenLimit = z.number().int().positive().max(MAX_TOKEN_LIMIT);
@@ -46,6 +49,8 @@ const budget = z.number().min(0.01).max(100_000_000).transform((value) => Math.r
 const settingsSchema = z.object({
   allowedProviders: z.array(z.enum(providerIds)).max(providerIds.length),
   monthlyTokenLimit: tokenLimit.nullable(),
+  // Plafond de chaque membre (tokens du mois) ; null = illimité ; absent = inchangé.
+  memberMonthlyTokenLimit: tokenLimit.nullable().optional(),
   providerTokenLimits: z.partialRecord(z.enum(providerIds), tokenLimit),
   // Champs facultatifs : absents, la valeur enregistrée est conservée.
   embeddingProvider: z.enum(embeddingProviders).nullable().optional(),
@@ -110,6 +115,8 @@ const preferencesSchema = z.object({
 }).strict();
 
 const projectSchema = z.object({ name: z.string().trim().min(1).max(80) }).strict();
+/** Photo d'un projet : mêmes contrôles que l'icône d'une base (PNG, JPEG ou WebP, 60 000 caractères) ; null la retire. */
+const projectIconSchema = z.object({ icon: iconSchema.nullable() }).strict();
 
 const ssoSchema = z.object({
   alias: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,62}$/).nullable(),
@@ -168,10 +175,14 @@ export function registerWorkspaceRoutes(api: FastifyInstance, kit: RouteKit, dep
         },
         limits: {
           monthly: current.monthlyTokenLimit,
+          // Mon plafond du mois (le même pour chaque membre), remis à zéro le 1er.
+          memberMonthly: current.memberMonthlyTokenLimit,
           providers: current.providerTokenLimits,
           tools: current.toolLimits,
           memberTools: current.memberToolLimits,
-          memberBudget: current.memberMonthlyBudget,
+          // Budget du membre courant : son exception s'il en a une, sinon le défaut des membres.
+          memberBudget: memberBudgetOf(current, usage),
+          ...(usage.memberBudget !== undefined ? { memberBudgetCustom: true } : {}),
           ...(kit.isAdmin(user) ? { budget: current.monthlyBudget } : {}),
         },
       };
@@ -278,6 +289,7 @@ export function registerWorkspaceRoutes(api: FastifyInstance, kit: RouteKit, dep
         modelRouting,
         allowedProviders: [...new Set(body.data.allowedProviders)],
         monthlyTokenLimit: body.data.monthlyTokenLimit,
+        memberMonthlyTokenLimit: body.data.memberMonthlyTokenLimit === undefined ? current.memberMonthlyTokenLimit : body.data.memberMonthlyTokenLimit,
         providerTokenLimits: body.data.providerTokenLimits,
         embeddingProvider,
         linksEnabled: body.data.linksEnabled ?? current.linksEnabled,
@@ -299,6 +311,7 @@ export function registerWorkspaceRoutes(api: FastifyInstance, kit: RouteKit, dep
         details: {
           allowedProviders: saved.allowedProviders.join(","),
           monthlyTokenLimit: saved.monthlyTokenLimit ?? 0,
+          memberMonthlyTokenLimit: saved.memberMonthlyTokenLimit ?? 0,
           embeddingProvider: saved.embeddingProvider ?? "",
           linksEnabled: saved.linksEnabled,
           linkDomains: saved.linkDomains.length,
@@ -345,17 +358,50 @@ export function registerWorkspaceRoutes(api: FastifyInstance, kit: RouteKit, dep
       kit.privateResponse(reply);
       if (!kit.isAdmin(user)) return reply.code(403).send({ error: "Forbidden" });
 
-      const [list, invitations, usage] = await Promise.all([
+      const [list, invitations, usage, budgets, current] = await Promise.all([
         members.list(user),
         members.invitations(user),
         settings.usageByMember(user),
+        settings.memberBudgets?.(user) ?? new Map<string, number | null>(),
+        settings.get(user),
       ]);
-      const tokensByUser = new Map(usage.map((row) => [row.userId, row.tokens]));
+      const usageByUser = new Map(usage.map((row) => [row.userId, row]));
       return {
-        members: list.map((member) => ({ ...member, monthlyTokens: tokensByUser.get(member.userId) ?? 0 })),
+        // budget : exception propre au membre (absent = défaut des membres ; null = illimité).
+        // monthlyEuros : ce que compte son budget ; unpriced : modèle utilisé sans tarif (non compté).
+        members: list.map((member) => ({
+          ...member,
+          monthlyTokens: usageByUser.get(member.userId)?.tokens ?? 0,
+          monthlyEuros: usageByUser.get(member.userId)?.euros ?? 0,
+          ...(usageByUser.get(member.userId)?.unpriced ? { unpriced: true } : {}),
+          ...(budgets.has(member.userId) ? { budget: budgets.get(member.userId) ?? null } : {}),
+        })),
         invitations,
+        defaultBudget: current.memberMonthlyBudget,
       };
     });
+
+    // Budget propre d'un membre (administrateurs) : PUT fixe un montant (ou illimité), DELETE revient au défaut.
+    const memberBudget = (reset: boolean) => async (request: FastifyRequest, reply: FastifyReply) => {
+      const user = kit.principal(request);
+      kit.privateResponse(reply);
+      if (!kit.isAdmin(user)) return kit.denyWrite(request, reply, user);
+      if (!settings.setMemberBudget) return reply.code(404).send({ error: "Not found" });
+      const params = memberParams.safeParse(request.params);
+      const body = reset ? null : memberBudgetBody.safeParse(request.body);
+      if (!params.success || (body && !body.success)) return reply.code(400).send({ error: "Invalid request" });
+      const budget = body?.success ? body.data.budget : undefined;
+      if (!(await settings.setMemberBudget(user, params.data.userId, budget))) return reply.code(404).send({ error: "Not found" });
+      await kit.record(request, user, {
+        eventType: "organization.member_budget",
+        targetType: "user",
+        targetId: params.data.userId,
+        details: { budget: budget === undefined ? "default" : budget === null ? "unlimited" : budget },
+      });
+      return reply.code(204).send();
+    };
+    api.put("/organization/members/:userId/budget", memberBudget(false));
+    api.delete("/organization/members/:userId/budget", memberBudget(true));
 
     const memberRuleResponse = (error: unknown) => {
       if (!(error instanceof MemberRuleError)) throw error;
@@ -491,6 +537,21 @@ export function registerWorkspaceRoutes(api: FastifyInstance, kit: RouteKit, dep
       const project = await projects.rename(user, params.data.id, body.data.name);
       if (!project) return reply.code(404).send({ error: "Not found" });
       await kit.record(request, user, { eventType: "project.rename", targetType: "project", targetId: project.id });
+      return { project };
+    });
+
+    api.put("/projects/:id/icon", async (request, reply) => {
+      const user = kit.principal(request);
+      kit.privateResponse(reply);
+      if (!kit.canWrite(user)) return kit.denyWrite(request, reply, user);
+
+      const params = uuidParams.safeParse(request.params);
+      const body = projectIconSchema.safeParse(request.body);
+      if (!params.success || !body.success) return reply.code(400).send({ error: "Invalid request" });
+
+      const project = await projects.setIcon(user, params.data.id, body.data.icon);
+      if (!project) return reply.code(404).send({ error: "Not found" });
+      await kit.record(request, user, { eventType: "project.icon", targetType: "project", targetId: project.id });
       return { project };
     });
 

@@ -57,6 +57,10 @@ describe("Connexions MCP (OAuth) : PostgreSQL", { skip: !appUrl || !ownerUrl }, 
     assert.ok(!JSON.stringify(rawIcon.rows).includes("data:image"));
     await assert.rejects(withTenant(owner, a, (client) => client.query("UPDATE mcp_servers SET icon = 'clair' WHERE id = $1", [server.id])), /mcp_servers_icon_encrypted_check/);
     assert.equal(await servers.setIcon(e, server.id, null), false);
+    // Nom : modifiable par son organisation seulement.
+    assert.equal(await servers.rename(e, server.id, "Piraté"), false);
+    assert.equal(await servers.rename(a, server.id, "Support Jira"), true);
+    assert.equal((await servers.list(a))[0]?.name, "Support Jira");
     // Un serveur OAuth n'a pas de jeton partagé.
     await assert.rejects(servers.create(a, { name: "X", url: "https://mcp.example/x", token: "t", oauth }), /mcp_servers_auth_check/);
 

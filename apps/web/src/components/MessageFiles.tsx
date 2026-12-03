@@ -73,11 +73,14 @@ export default function MessageFiles({ conversationId, files, onPreview }: { con
           const details = (
             <>
               <Icon size={13} />
-              <span>{file.name}</span>
-              <small>
-                {label ? `${label} · ` : ''}
-                {formatNumber(Math.max(1, Math.round(file.size / 1024)))} Ko
-              </small>
+              {/* Nom, puis format et poids en dessous. */}
+              <span className="message-file-text">
+                <span>{file.name}</span>
+                <small>
+                  {label ? `${label} · ` : ''}
+                  {formatNumber(Math.max(1, Math.round(file.size / 1024)))} Ko
+                </small>
+              </span>
             </>
           )
           // Document avec aperçu : la carte ouvre l'aperçu, la flèche à droite télécharge.

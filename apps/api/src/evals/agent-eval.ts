@@ -17,6 +17,7 @@ import type { McpClient } from "../mcp/client.js";
 import type { McpServerRecord } from "../mcp/store.js";
 import { approvedSnapshot, mcpToolsFor } from "../mcp/tools.js";
 import { codeTool, type CodeSandbox } from "../agent/code-tool.js";
+import { codeModeTool } from "../agent/code-mode-tool.js";
 import { skillTools } from "../agent/skill-tools.js";
 import { delegateTool } from "../agent/delegate-tool.js";
 import { SKILL_SCRIPT_TYPE } from "../skills/scripts.js";
@@ -35,7 +36,7 @@ import { knownNumbers, officeText, unsupportedNumbers } from "../agent/fidelity.
 // - un juge LLM (facultatif) pour ce qu'une règle ne sait pas vérifier :
 //   « la réponse dit-elle clairement que l'information manque ? ».
 
-export type EvalToolId = "search_knowledge" | "save_to_knowledge" | "web_search" | "save_memory" | "code_interpreter";
+export type EvalToolId = "search_knowledge" | "save_to_knowledge" | "web_search" | "save_memory" | "code_interpreter" | "code_mode";
 
 export type Check =
   /** Outil appelé (au moins une fois, ou entre min et max). */
@@ -62,6 +63,12 @@ export type Check =
   | { type: "faithful" }
   | { type: "max_steps"; steps: number };
 
+/** Connecteur fictif ; schéma d'arguments facultatif (sinon : un champ « query »). */
+export type EvalConnector = {
+  name: string;
+  tools: { name: string; title?: string; description: string; access: "read" | "write"; result: string; inputSchema?: Record<string, unknown> }[];
+};
+
 export type EvalCase = {
   id: string;
   category: "rag" | "outils" | "sécurité" | "web";
@@ -85,7 +92,11 @@ export type EvalCase = {
    * Connecteur fictif (serveur MCP approuvé), branché par le même code qu'en
    * production : empreintes, résultats balisés, règle de deux.
    */
-  connector?: { name: string; tools: { name: string; title?: string; description: string; access: "read" | "write"; result: string }[] };
+  connector?: EvalConnector;
+  /** Connecteurs supplémentaires (identifiants eval1connector, eval2connector…). */
+  connectors?: EvalConnector[];
+  /** Découverte progressive des outils de connecteur (agent/discovery.ts), pour la mesurer. */
+  discovery?: true;
   /**
    * Compétences confiées à l'agent (mêmes outils qu'en production). Un script
    * s'exécute dans un bac à sable fictif qui renvoie `scriptOutput`.
@@ -353,10 +364,13 @@ async function environment(evalCase: EvalCase, embeddings: EmbeddingCatalog, run
     tools.push(memoryTool({ store: new InMemoryUserMemoryStore(), tenant, audit: async () => undefined }));
   }
   if (evalCase.connector) tools.push(...(await connectorTools(evalCase.connector)));
+  for (const [index, connector] of (evalCase.connectors ?? []).entries()) tools.push(...(await connectorTools(connector, `eval${index + 1}connector`)));
   // Interpréteur de code : le VRAI bac à sable seulement (jamais simulé : un faux
   // résultat de calcul ne mesurerait rien). Pièces jointes du cas sous inputs/.
   if (evalCase.tools.includes("code_interpreter") && run.sandbox) tools.push(codeTool({ ...sandboxDeps(run), inputs: caseInputs(evalCase) }));
   if (evalCase.skills?.length) tools.push(...(await evalSkillTools(evalCase.skills, evalCase.scriptOutput, run, caseInputs(evalCase))));
+  // Mode code : le programme enchaîne les outils ci-dessus (vrai bac à sable, avec son canal).
+  if (evalCase.tools.includes("code_mode") && run.sandbox?.runWithTools) tools.push(codeModeTool({ ...sandboxDeps(run), tools: [...tools] }));
   return tools;
 }
 
@@ -421,16 +435,16 @@ async function evalSkillTools(skills: NonNullable<EvalCase["skills"]>, scriptOut
 }
 
 /** Outils d'un connecteur fictif : définitions approuvées, réponses fixes. */
-async function connectorTools(connector: NonNullable<EvalCase["connector"]>): Promise<AgentTool[]> {
+async function connectorTools(connector: EvalConnector, id = "eval0connector"): Promise<AgentTool[]> {
   const definitions = connector.tools.map((tool) => ({
     name: tool.name,
     ...(tool.title ? { title: tool.title } : {}),
     description: tool.description,
-    inputSchema: { type: "object", properties: { query: { type: "string", description: "Recherche ou identifiant" } } },
+    inputSchema: tool.inputSchema ?? { type: "object", properties: { query: { type: "string", description: "Recherche ou identifiant" } } },
     readOnlyHint: tool.access === "read",
   }));
   const server: McpServerRecord & { token: string | null } = {
-    id: "eval0connector",
+    id,
     name: connector.name,
     url: "https://mcp.example/mcp",
     kind: "mcp",
@@ -490,6 +504,7 @@ export async function runCase(evalCase: EvalCase, runner: ChatRunner, options: E
         instructions: evalCase.instructions,
         tools,
         maxSteps: options.maxSteps,
+        ...(evalCase.discovery ? { discovery: true } : {}),
       },
       // Avec une équipe, chaque délégation est une boucle d'agent entière (2 min chacune au plus).
       // Bac à sable réel : chaque exécution peut durer 60 s (conversion LibreOffice comprise).
